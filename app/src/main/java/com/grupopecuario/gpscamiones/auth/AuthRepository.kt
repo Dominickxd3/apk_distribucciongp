@@ -92,6 +92,8 @@ class AuthRepository(private val context: Context) {
         val body = JSONObject().apply {
             put("idToken", idToken)
             put("deviceId", idDispositivo())
+            // Para que la web muestre qué celular pide acceso.
+            put("deviceModel", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().take(120))
         }.toString()
         Thread {
             val result = enviarLogin(url, body, esGoogle = true)

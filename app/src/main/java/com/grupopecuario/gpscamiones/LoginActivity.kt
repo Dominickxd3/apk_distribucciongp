@@ -334,10 +334,17 @@ class LoginActivity : AppCompatActivity() {
                 }
 
                 override fun onError(e: GetCredentialException) {
-                    when (e) {
-                        is GetCredentialCancellationException -> cargando.value = false
-                        is NoCredentialException -> fallarGoogle("No hay una cuenta de Google disponible en este celular.")
-                        else -> fallarGoogle("No se pudo iniciar sesión con Google. Intente de nuevo o use su usuario del ERP.")
+                    android.util.Log.w("GPRutas", "Google: ${e.javaClass.simpleName} type=${e.type} msg=${e.message}")
+                    val detalle = "${e.type} ${e.message}"
+                    when {
+                        // Google rechaza la app: falta el cliente Android (paquete + SHA-1) en Google Cloud.
+                        detalle.contains("28444") || detalle.contains("Developer console", ignoreCase = true) ->
+                            fallarGoogle("Google no reconoce esta versión de la app (falta registrar su huella SHA-1 en Google Cloud). " +
+                                "Comuníquese con Sistemas o use su usuario del ERP.")
+                        e is NoCredentialException -> fallarGoogle("No hay una cuenta de Google disponible en este celular.")
+                        e is GetCredentialCancellationException -> cargando.value = false
+                        else -> fallarGoogle("No se pudo iniciar sesión con Google (${e.javaClass.simpleName}). " +
+                            "Intente de nuevo o use su usuario del ERP.")
                     }
                 }
             }
