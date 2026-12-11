@@ -23,7 +23,7 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_weight="1"
-        android:fontFamily="sans-serif-medium"
+        android:fontFamily="@font/inter_medium"
         android:text="⚠️ Salto temporal de telemetría: 15 minutos sin registros satelitales"
         android:textColor="@color/status_warning_text"
         android:textSize="11sp" />

@@ -1,5 +1,6 @@
 package com.grupopecuario.gpscamiones
 
+import com.grupopecuario.gpscamiones.ui.ds.GpDialogo
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -153,8 +154,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun configurarVentanaEInsets() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            window.statusBarColor = ContextCompat.getColor(this, R.color.bg_light)
-            window.navigationBarColor = ContextCompat.getColor(this, R.color.bg_surface)
+            window.statusBarColor = ContextCompat.getColor(this, R.color.ds_surface)
+            window.navigationBarColor = ContextCompat.getColor(this, R.color.ds_surface)
         }
 
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -207,6 +208,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         binding.bottomNavigation.setOnItemSelectedListener { item ->
+            if (enSistemas && !tieneAccesoTecnico()) {
+                salirDeSistemas()
+                return@setOnItemSelectedListener false
+            }
             when (item.itemId) {
                 R.id.menu_inicio -> { cambiarFragmento(inicioFragment); true }
                 R.id.menu_ruta -> { cambiarFragmento(rutaFragment); true }
@@ -253,25 +258,16 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNavigation.selectedItemId = R.id.menu_alertas
     }
 
-    /**
-     * Sección técnica (diagnóstico GPS, SQLite, servidor, asignación manual): solo el
-     * usuario de Sistemas (dortiz) o un administrador. El personal de distribución no entra.
-     */
+    fun irAMiRuta() {
+        binding.bottomNavigation.selectedItemId = R.id.menu_ruta
+    }
+
+    private fun tieneAccesoTecnico(): Boolean =
+        PermisosSistemas.puedeAbrirConfiguracionTecnica(Sesiones.getInstance(this).getCurrentSession())
+
     fun entrarASistemas() {
-        val sesion = Sesiones.getInstance(this).getCurrentSession()
-        if (!PermisosSistemas.puedeAdministrar(sesion)) {
-            AlertDialog.Builder(this)
-                .setTitle("Sección restringida")
-                .setMessage("La configuración del celular solo la realiza Sistemas (dortiz) o un administrador.")
-                .setPositiveButton("Ingresar como Sistemas") { _, _ ->
-                    LoginDialogFragment.newInstance(onSuccess = {
-                        val nueva = Sesiones.getInstance(this).getCurrentSession()
-                        if (PermisosSistemas.puedeAdministrar(nueva)) entrarASistemas()
-                        else Toast.makeText(this, "Esta cuenta no tiene acceso a Sistemas", Toast.LENGTH_LONG).show()
-                    }).show(supportFragmentManager, LoginDialogFragment.TAG)
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
+        if (!tieneAccesoTecnico()) {
+            Toast.makeText(this, "Configuración técnica disponible solo para administradores.", Toast.LENGTH_LONG).show()
             return
         }
         enSistemas = true
@@ -285,18 +281,19 @@ class MainActivity : AppCompatActivity() {
     fun cerrarSesion() {
         val sesion = Sesiones.getInstance(this).getCurrentSession()
         if (!PermisosSistemas.puedeAdministrar(sesion)) {
-            AlertDialog.Builder(this)
+            GpDialogo.Builder(this)
                 .setTitle("No autorizado")
                 .setMessage("Solo Sistemas (dortiz) o un administrador puede cerrar la sesión de este celular.")
                 .setPositiveButton("Entendido", null)
                 .show()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Cerrar sesión")
+        GpDialogo.Builder(this)
+            .setTitle("¿Cerrar sesión?")
             .setMessage("Se cerrará la sesión de ${sesion.displayName.ifBlank { sesion.username }}. " +
-                "El seguimiento GPS sigue guardando en el celular y el envío a la web se reanuda " +
-                "cuando alguien vuelva a iniciar sesión.")
+                "El seguimiento GPS autorizado continuará guardando información en el dispositivo. " +
+                "La sincronización se reanudará al iniciar sesión.")
+            .setDestructivo(R.drawable.lucide_log_out)
             .setPositiveButton("Cerrar sesión") { _, _ ->
                 Sesiones.getInstance(this).logout()
                 exigirSesionIniciada()
@@ -363,6 +360,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (enSistemas && !tieneAccesoTecnico()) salirDeSistemas()
         val prefs = getSharedPreferences(GPSLocationService.PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(GPSLocationService.KEY_ENABLED, false) &&
             (!tienePermisoUbicacion() || !tienePermisoBackground() || !tienePermisoNotificaciones())
@@ -381,8 +379,9 @@ class MainActivity : AppCompatActivity() {
             !VigilanteGPS.sinRestriccionDeBateria(this)
         ) {
             avisoBateriaMostrado = true
-            AlertDialog.Builder(this)
+            GpDialogo.Builder(this)
                 .setTitle("Permitir GPS sin restricción de batería")
+                .setIcono(R.drawable.lucide_locate_fixed)
                 .setMessage(
                     "Para que el camión siga enviando su ubicación aunque nadie abra la app, " +
                         "el celular debe permitir que GPSCamiones funcione sin restricción de batería.\n\n" +
@@ -483,7 +482,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun evaluarPermisoSegundoPlanoEIniciar() {
         if (Build.VERSION.SDK_INT >= 29 && !tienePermisoBackground()) {
-            AlertDialog.Builder(this)
+            GpDialogo.Builder(this)
                 .setTitle("Recuperación y Rastreo Continuo")
                 .setMessage(
                     "Para que el rastreo continúe con la pantalla bloqueada o tras un reinicio del camión, se recomienda autorizar la ubicación 'Permitir todo el tiempo'.\n\n¿Deseas configurarlo ahora?"
@@ -521,7 +520,7 @@ class MainActivity : AppCompatActivity() {
                 if (error is ResolvableApiException) {
                     ajustesUbicacion.launch(IntentSenderRequest.Builder(error.resolution).build())
                 } else {
-                    AlertDialog.Builder(this)
+                    GpDialogo.Builder(this)
                         .setTitle(GPSLocationService.MENSAJE_UBICACION_DESACTIVADA)
                         .setPositiveButton("Abrir ajustes") { _, _ ->
                             startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
@@ -564,10 +563,11 @@ class MainActivity : AppCompatActivity() {
 
     // Detención autorizada del servicio
     fun confirmarYDetenerSeguimiento() {
-        AlertDialog.Builder(this)
-            .setTitle("Detener Seguimiento GPS")
+        GpDialogo.Builder(this)
+            .setTitle("¿Detener el seguimiento GPS?")
+            .setDestructivo(R.drawable.lucide_pause)
             .setMessage("¿Estás seguro de que deseas detener la telemetría del camión? Se pausará el guardado de posiciones en la base de datos.")
-            .setPositiveButton("Sí, Detener") { _, _ ->
+            .setPositiveButton("Detener") { _, _ ->
                 ejecutarDetencionSeguimiento()
             }
             .setNegativeButton("Cancelar", null)
@@ -575,7 +575,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun mostrarDialogoAutorizacionDetencion() {
-        AlertDialog.Builder(this)
+        GpDialogo.Builder(this)
             .setTitle("Autorización Requerida")
             .setMessage("Para evitar interrupciones de telemetría no autorizadas por conductores o terceros, se requiere autorización de Supervisor o Administrador para detener el rastreo.")
             .setPositiveButton("Entendido", null)
@@ -610,7 +610,7 @@ class MainActivity : AppCompatActivity() {
         mensaje: String,
         abrirAjustes: Boolean = false
     ) {
-        val builder = AlertDialog.Builder(this)
+        val builder = GpDialogo.Builder(this)
             .setTitle(titulo)
             .setMessage(mensaje)
             .setPositiveButton("Aceptar") { _, _ ->

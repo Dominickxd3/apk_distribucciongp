@@ -26,6 +26,16 @@
     <!-- Funcionar sin que nadie abra la app: pedir exención de optimización de batería -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Apps de navegación que el Mapa puede abrir -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.waze" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+    </queries>
+
     <application
         android:name=".GPSCamionesApp"
         android:allowBackup="false"
@@ -64,6 +74,12 @@
             android:name=".ui.gp.EntregaActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.gp.NotificacionesActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.gp.PerfilDetalleActivity"
+            android:exported="false" />
         <activity
             android:name=".ui.gp.ResponderParadaActivity"
             android:exported="false"

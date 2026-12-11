@@ -1,7 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Indicador claro bajo el ícono activo: el ícono petróleo queda legible -->
+    <!-- Navegación inferior monocroma: indicador gris suave, sin sombra, etiquetas compactas -->
     <style name="GpIndicadorNav" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">#DCE7F2</item>
+        <item name="android:color">@color/ds_muted</item>
+        <item name="android:width">56dp</item>
+        <item name="android:height">30dp</item>
+        <item name="shapeAppearance">@style/GpFormaIndicador</item>
+    </style>
+    <style name="GpFormaIndicador">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+    <style name="GpTextoNav" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:textColor">@color/ds_muted_foreground</item>
+    </style>
+    <style name="GpTextoNavActivo" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:textColor">@color/ds_foreground</item>
     </style>
 </resources>

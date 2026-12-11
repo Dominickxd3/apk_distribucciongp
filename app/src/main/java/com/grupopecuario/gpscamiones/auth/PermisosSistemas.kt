@@ -14,6 +14,9 @@ object PermisosSistemas {
     fun puedeAdministrar(sesion: UserSession): Boolean =
         sesion.isAuthenticated && (sesion.role == Role.ADMIN || esUsuarioSistemas(sesion.username))
 
+    fun puedeAbrirConfiguracionTecnica(sesion: UserSession): Boolean =
+        sesion.isAuthenticated && sesion.role == Role.ADMIN
+
     /** Acepta "dortiz", "DOrtiz" o "dortiz@dominio" (correo con el mismo usuario). */
     fun esUsuarioSistemas(usuario: String?): Boolean {
         val base = usuario?.trim()?.substringBefore('@')?.lowercase().orEmpty()

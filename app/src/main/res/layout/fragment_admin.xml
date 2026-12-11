@@ -224,7 +224,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
+                        android:fontFamily="@font/inter_medium"
                         android:text="• Dispositivo / Camión: CAM-101"
                         android:textColor="@color/text_primary"
                         android:textSize="12sp" />
@@ -303,7 +303,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
+                        android:fontFamily="@font/inter_medium"
                         android:text="Última Sincronización Confirmada:"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />

@@ -51,4 +51,28 @@
 
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Módulo Mapa (Enterprise Logistics) -->
+    <color name="mapa_primario">#171717</color>
+    <color name="mapa_acento">#171717</color>
+    <color name="mapa_acento_suave">#F5F5F5</color>
+    <color name="mapa_fondo">#FAFAFA</color>
+    <color name="mapa_superficie">#FFFFFF</color>
+    <color name="mapa_exito">#15803D</color>
+    <color name="mapa_exito_suave">#F0FDF4</color>
+    <color name="mapa_alerta">#B45309</color>
+    <color name="mapa_alerta_suave">#FFFBEB</color>
+    <color name="mapa_peligro">#DC2626</color>
+    <color name="mapa_peligro_suave">#FEF2F2</color>
+    <color name="mapa_texto_sec">#737373</color>
+    <color name="mapa_borde">#E5E5E5</color>
+    <!-- Punto del vehículo: azul solo como estado "ubicación en vivo" -->
+    <color name="mapa_vehiculo">#2563EB</color>
+    <!-- Sistema de diseño Monochrome Enterprise (ver ui/ds/Tokens.kt) -->
+    <color name="ds_foreground">#171717</color>
+    <color name="ds_background">#FAFAFA</color>
+    <color name="ds_surface">#FFFFFF</color>
+    <color name="ds_muted">#F5F5F5</color>
+    <color name="ds_muted_foreground">#737373</color>
+    <color name="ds_border">#E5E5E5</color>
 </resources>

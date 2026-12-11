@@ -5,7 +5,7 @@
     android:id="@+id/root_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_light"
+    android:background="@color/ds_background"
     tools:context=".MainActivity">
 
     <!-- Contenedor principal de Fragmentos / Módulos -->
@@ -19,13 +19,25 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- Barra de Navegación Inferior Material 3 -->
+    <!-- Borde superior de 1 dp en lugar de sombra -->
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:background="@color/ds_border"
+        app:layout_constraintBottom_toTopOf="@id/bottom_navigation"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottom_navigation"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:background="@color/bg_surface"
-        android:elevation="8dp"
-        app:elevation="8dp"
+        android:background="@color/ds_surface"
+        android:elevation="0dp"
+        app:elevation="0dp"
+        app:itemIconSize="22dp"
+        app:itemTextAppearanceActive="@style/GpTextoNavActivo"
+        app:itemTextAppearanceInactive="@style/GpTextoNav"
         app:itemActiveIndicatorStyle="@style/GpIndicadorNav"
         app:itemIconTint="@color/bottom_nav_colors"
         app:itemTextColor="@color/bottom_nav_colors"

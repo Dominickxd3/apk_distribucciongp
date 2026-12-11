@@ -2,11 +2,11 @@ import java.util.Properties
 
 // ID de cliente web (OAuth) de Google Cloud para "Continuar con Google".
 // Se define en local.properties:  GOOGLE_WEB_CLIENT_ID=xxxx.apps.googleusercontent.com
-val googleWebClientId: String = Properties().run {
+val propiedadesLocales = Properties().apply {
     val archivo = rootProject.file("local.properties")
     if (archivo.exists()) archivo.inputStream().use { load(it) }
-    getProperty("GOOGLE_WEB_CLIENT_ID", "")
 }
+val googleWebClientId: String = propiedadesLocales.getProperty("GOOGLE_WEB_CLIENT_ID", "")
 
 plugins {
     alias(libs.plugins.android.application)
@@ -23,7 +23,7 @@ android {
         applicationId = "com.grupopecuario.gpscamiones"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -38,6 +38,7 @@ android {
 
     buildTypes {
         release {
+            // La firma de distribución se aplica desde el asistente de Android Studio.
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -51,7 +52,9 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.08.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.material3:material3")
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.appcompat)

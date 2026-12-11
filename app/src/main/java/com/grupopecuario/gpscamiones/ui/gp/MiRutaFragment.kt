@@ -1,117 +1,278 @@
 package com.grupopecuario.gpscamiones.ui.gp
 
 import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.grupopecuario.gpscamiones.R
 import com.grupopecuario.gpscamiones.despacho.Destino
 import com.grupopecuario.gpscamiones.despacho.EstadoDespacho
 import com.grupopecuario.gpscamiones.despacho.EstadoDestino
+import com.grupopecuario.gpscamiones.ui.ds.GpBadge
+import com.grupopecuario.gpscamiones.ui.ds.GpBadgeVariant
+import com.grupopecuario.gpscamiones.ui.ds.GpButton
+import com.grupopecuario.gpscamiones.ui.ds.GpButtonSize
+import com.grupopecuario.gpscamiones.ui.ds.GpButtonVariant
+import com.grupopecuario.gpscamiones.ui.ds.GpCard
+import com.grupopecuario.gpscamiones.ui.ds.GpColor
+import com.grupopecuario.gpscamiones.ui.ds.GpEmptyState
+import com.grupopecuario.gpscamiones.ui.ds.GpIconBox
+import com.grupopecuario.gpscamiones.ui.ds.GpIconButton
+import com.grupopecuario.gpscamiones.ui.ds.GpProgress
+import com.grupopecuario.gpscamiones.ui.ds.GpRadius
+import com.grupopecuario.gpscamiones.ui.ds.GpSectionHeader
+import com.grupopecuario.gpscamiones.ui.ds.GpSeparator
+import com.grupopecuario.gpscamiones.ui.ds.GpSpace
+import com.grupopecuario.gpscamiones.ui.ds.GpStat
+import com.grupopecuario.gpscamiones.ui.ds.GpTabs
+import com.grupopecuario.gpscamiones.ui.ds.GpTone
+import com.grupopecuario.gpscamiones.ui.ds.GpTopBar
+import com.grupopecuario.gpscamiones.ui.ds.GpType
 
-/** Mi ruta: clientes del despacho en orden de visita. */
+/** Mi ruta: resumen del despacho y clientes en orden de visita, con filtro. */
 class MiRutaFragment : PantallaGp<EstadoOperativo>() {
 
     override fun cargar(context: Context) = EstadoOperativo.cargar(context)
+
+    private val actualizando = mutableStateOf(false)
+
+    private fun actualizar() {
+        if (actualizando.value) return
+        actualizando.value = true
+        forzarConsultaWeb { ok ->
+            actualizando.value = false
+            context?.let {
+                Toast.makeText(it, if (ok) "Ruta actualizada" else "Sin conexión con Distribución. Intente en un momento.",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private enum class Filtro(val texto: String) { TODOS("Todos"), PENDIENTES("Pendientes"), ATENDIDOS("Atendidos") }
 
     @Composable
     override fun Contenido(datos: EstadoOperativo) {
         val ctx = LocalContext.current
         val d = datos.despacho
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo)) {
-            val destinos = (d as? EstadoDespacho.Disponible)?.despacho?.destinos.orEmpty().sortedBy { it.orden }
-            val atendidos = destinos.count { (datos.estados[it.id] ?: EstadoDestino.PENDIENTE).atendido }
-            Encabezado(
-                titulo = "Mi ruta",
-                subtitulo = if (destinos.isEmpty()) null else "$atendidos de ${destinos.size} clientes atendidos"
-            ) {
-                if (destinos.isNotEmpty()) {
-                    BarraAvance(atendidos.toFloat() / destinos.size, Modifier.padding(top = 8.dp), Color(0xFF4ADE80), Color.White.copy(alpha = .18f))
-                }
+        val destinos = (d as? EstadoDespacho.Disponible)?.despacho?.destinos.orEmpty().sortedBy { it.orden }
+        var filtro by rememberSaveable { mutableStateOf(Filtro.TODOS) }
+        val estado = { x: Destino -> datos.estados[x.id] ?: EstadoDestino.PENDIENTE }
+        val visibles = when (filtro) {
+            Filtro.TODOS -> destinos
+            Filtro.PENDIENTES -> destinos.filter { !estado(it).atendido }
+            Filtro.ATENDIDOS -> destinos.filter { estado(it).atendido }
+        }
+
+        Column(Modifier.fillMaxSize().background(GpColor.Background)) {
+            GpTopBar("Mi ruta", subtitle = Formato.fechaLarga()) {
+                GpIconButton(R.drawable.lucide_refresh_cw, "Actualizar ruta", { actualizar() }, iconModifier = Modifier.girando())
             }
-            when (d) {
-                is EstadoDespacho.Disponible -> LazyColumn(
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(destinos, key = { it.id }) { destino ->
-                        FilaDestino(destino, datos.estados[destino.id] ?: EstadoDestino.PENDIENTE) {
-                            DestinoActivity.abrir(ctx, destino.id)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(GpSpace.gutter),
+                verticalArrangement = Arrangement.spacedBy(GpSpace.sm)
+            ) {
+                if (d is EstadoDespacho.Disponible && destinos.isNotEmpty()) {
+                    val atendidos = destinos.count { estado(it).atendido }
+                    item { ResumenRuta(d.despacho.id, datos.placa, destinos.size, atendidos) }
+                    item {
+                        GpTabs(Filtro.entries.map { it.texto }, filtro.ordinal, { filtro = Filtro.entries[it] },
+                            Modifier.padding(top = GpSpace.sm))
+                    }
+                    item {
+                        GpSectionHeader("Secuencia de entrega", Modifier.padding(top = GpSpace.sm)) {
+                            Text("${visibles.size} ${if (visibles.size == 1) "destino" else "destinos"}",
+                                style = GpType.caption, color = GpColor.MutedForeground)
+                        }
+                    }
+                    if (visibles.isEmpty()) {
+                        item {
+                            Text(
+                                if (filtro == Filtro.PENDIENTES) "No quedan clientes pendientes." else "Aún no hay clientes atendidos.",
+                                style = GpType.bodySm, color = GpColor.MutedForeground, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(GpSpace.xxl)
+                            )
+                        }
+                    }
+                    items(visibles, key = { it.id }) { destino ->
+                        FilaDestino(destino, estado(destino)) { DestinoActivity.abrir(ctx, destino.id) }
+                    }
+                } else {
+                    item { VehiculoEnEspera(datos.placa) }
+                    item {
+                        when (d) {
+                            is EstadoDespacho.SinVehiculo -> SinRuta(
+                                "Sin vehículo asignado",
+                                "Distribución debe asignar un camión a este celular."
+                            )
+                            is EstadoDespacho.Error -> SinRuta("No se pudo obtener la ruta", d.mensaje)
+                            else -> SinRuta(
+                                "Sin ruta asignada",
+                                "Los clientes aparecerán cuando Distribución publique tu despacho."
+                            )
                         }
                     }
                 }
-                is EstadoDespacho.SinVehiculo -> MensajeEstado("Sin vehículo asignado",
-                    "Comuníquese con el área de Distribución.", R.drawable.ic_truck)
-                is EstadoDespacho.SinDespacho -> MensajeEstado("Sin clientes asignados",
-                    "Cuando Distribución asigne el despacho, los clientes aparecerán aquí.", R.drawable.ic_route)
-                is EstadoDespacho.Error -> MensajeEstado("No se pudo obtener la ruta", d.mensaje, R.drawable.ic_warning)
             }
+        }
+    }
+
+    /** Gira el ícono de actualizar mientras consulta la web. */
+    @Composable
+    private fun Modifier.girando(): Modifier {
+        if (!actualizando.value) return this
+        val giro = rememberInfiniteTransition(label = "giro")
+        val angulo by giro.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angulo")
+        return this.rotate(angulo)
+    }
+
+    // ---------- Con ruta ----------
+
+    @Composable
+    private fun ResumenRuta(codigo: String, placa: String, total: Int, atendidos: Int) {
+        GpCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GpIconBox(R.drawable.lucide_truck)
+                Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
+                    Text(placa.ifBlank { "Sin placa" }, style = GpType.subheading, color = GpColor.Foreground, maxLines = 1)
+                    Text("Despacho $codigo", style = GpType.caption, color = GpColor.MutedForeground,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("$atendidos/$total", style = GpType.numeric, color = GpColor.Foreground)
+            }
+            GpProgress(if (total == 0) 0f else atendidos.toFloat() / total, Modifier.padding(top = GpSpace.md))
+            Text("$atendidos atendidos · ${total - atendidos} pendientes", style = GpType.caption,
+                color = GpColor.MutedForeground, modifier = Modifier.padding(top = GpSpace.sm))
+        }
+    }
+
+    @Composable
+    private fun FilaDestino(destino: Destino, estado: EstadoDestino, alPulsar: () -> Unit) {
+        val siguiente = estado == EstadoDestino.SIGUIENTE || estado == EstadoDestino.LLEGADA_REGISTRADA
+        val atendido = estado.atendido
+        GpCard(
+            onClick = alPulsar,
+            borderColor = if (siguiente) GpColor.Foreground else GpColor.Border,
+            contentPadding = PaddingValues(GpSpace.md + 2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                MarcaOrden(destino.orden, estado, siguiente)
+                Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
+                    Text(destino.clienteNombre, style = GpType.subheading, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = if (atendido) GpColor.MutedForeground else GpColor.Foreground)
+                    Text(destino.direccion ?: "Dirección no registrada", style = GpType.caption, color = GpColor.MutedForeground,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(painterResource(R.drawable.lucide_chevron_right), null, tint = GpColor.MutedForeground,
+                    modifier = Modifier.padding(top = 2.dp).size(18.dp))
+            }
+            Row(Modifier.padding(top = GpSpace.md), verticalAlignment = Alignment.CenterVertically) {
+                val partes = buildList {
+                    if (destino.pesoKg > 0) add(Formato.kg(destino.pesoKg))
+                    if (destino.guias.isNotEmpty()) add("${destino.guias.size} ${if (destino.guias.size == 1) "guía" else "guías"}")
+                    else if (destino.pedidos.isNotEmpty()) add("${destino.pedidos.size} ${if (destino.pedidos.size == 1) "pedido" else "pedidos"}")
+                }
+                Icon(painterResource(R.drawable.lucide_package), null, tint = GpColor.MutedForeground, modifier = Modifier.size(14.dp))
+                Text(partes.joinToString(" · ").ifBlank { "Sin carga registrada" }, style = GpType.caption,
+                    color = GpColor.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 6.dp))
+                EtiquetaEstadoDestino(estado)
+            }
+            if (siguiente) {
+                Spacer(Modifier.height(GpSpace.md))
+                GpButton("Ver destino", alPulsar, icon = R.drawable.lucide_navigation, fullWidth = true)
+            }
+        }
+    }
+
+    /** Número de visita; los atendidos muestran un ícono de estado (no solo color). */
+    @Composable
+    private fun MarcaOrden(orden: Int, estado: EstadoDestino, siguiente: Boolean) {
+        when {
+            estado == EstadoDestino.ENTREGADO -> GpIconBox(R.drawable.lucide_check, tone = GpTone.Success, size = 36.dp)
+            estado == EstadoDestino.RECHAZADO || estado == EstadoDestino.NO_REALIZADO ->
+                GpIconBox(R.drawable.lucide_x, tone = GpTone.Danger, size = 36.dp)
+            estado == EstadoDestino.PARCIAL -> GpIconBox(R.drawable.lucide_circle_alert, tone = GpTone.Warning, size = 36.dp)
+            siguiente -> Box(
+                Modifier.size(36.dp).background(GpColor.Foreground, androidx.compose.foundation.shape.RoundedCornerShape(GpRadius.md)),
+                contentAlignment = Alignment.Center
+            ) { Text("%02d".format(orden), style = GpType.numeric, color = GpColor.Surface) }
+            else -> NumeroOrden(orden)
+        }
+    }
+
+    // ---------- Sin ruta ----------
+
+    @Composable
+    private fun VehiculoEnEspera(placa: String) {
+        GpCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GpIconBox(R.drawable.lucide_truck)
+                Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
+                    Text("Vehículo", style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1)
+                    Text(placa.ifBlank { "Sin asignar" }, style = GpType.subheading, color = GpColor.Foreground,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                GpBadge("En espera", GpBadgeVariant.Secondary, dot = true)
+            }
+        }
+    }
+
+    @Composable
+    private fun SinRuta(titulo: String, detalle: String) {
+        GpCard(contentPadding = PaddingValues(0.dp)) {
+            GpEmptyState(R.drawable.lucide_route, titulo, detalle, action = {
+                GpButton(
+                    if (actualizando.value) "Actualizando…" else "Actualizar ruta", { actualizar() },
+                    icon = R.drawable.lucide_refresh_cw, loading = actualizando.value, size = GpButtonSize.Sm,
+                    variant = GpButtonVariant.Outline
+                )
+            })
         }
     }
 }
 
 @Composable
 fun EtiquetaEstadoDestino(estado: EstadoDestino) {
-    when (estado) {
-        EstadoDestino.ENTREGADO -> Etiqueta(estado.etiqueta, GpColores.Verde, GpColores.VerdeFondo)
-        EstadoDestino.SIGUIENTE -> Etiqueta(estado.etiqueta, GpColores.Naranja, GpColores.AmbarFondo)
-        EstadoDestino.LLEGADA_REGISTRADA -> Etiqueta(estado.etiqueta, GpColores.PetroleoClaro, GpColores.Contenedor)
-        EstadoDestino.PARCIAL -> Etiqueta(estado.etiqueta, GpColores.Ambar, GpColores.AmbarFondo)
-        EstadoDestino.RECHAZADO, EstadoDestino.NO_REALIZADO -> Etiqueta(estado.etiqueta, GpColores.Rojo, GpColores.RojoFondo)
-        EstadoDestino.PENDIENTE -> Etiqueta(estado.etiqueta, GpColores.Neutro, GpColores.NeutroFondo)
+    val variante = when (estado) {
+        EstadoDestino.ENTREGADO -> GpBadgeVariant.Success
+        EstadoDestino.SIGUIENTE -> GpBadgeVariant.Default
+        EstadoDestino.LLEGADA_REGISTRADA -> GpBadgeVariant.Info
+        EstadoDestino.PARCIAL -> GpBadgeVariant.Warning
+        EstadoDestino.RECHAZADO, EstadoDestino.NO_REALIZADO -> GpBadgeVariant.Danger
+        EstadoDestino.PENDIENTE -> GpBadgeVariant.Outline
     }
-}
-
-@Composable
-private fun FilaDestino(destino: Destino, estado: EstadoDestino, alPulsar: () -> Unit) {
-    val siguiente = estado == EstadoDestino.SIGUIENTE
-    val atendido = estado.atendido
-    Tarjeta(alPulsar = alPulsar) {
-        Row(verticalAlignment = Alignment.Top) {
-            when {
-                atendido -> NumeroOrden(destino.orden, GpColores.Verde, GpColores.VerdeFondo)
-                siguiente -> NumeroOrden(destino.orden, Color.White, GpColores.Petroleo)
-                else -> NumeroOrden(destino.orden)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    destino.clienteNombre,
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = if (atendido) GpColores.TextoSecundario else GpColores.Texto
-                )
-                LineaIcono(R.drawable.ic_place, destino.direccion ?: "Dirección no registrada")
-                val partes = buildList {
-                    if (destino.pedidos.isNotEmpty()) add("${destino.pedidos.size} ${if (destino.pedidos.size == 1) "pedido" else "pedidos"}")
-                    if (destino.guias.isNotEmpty()) add("${destino.guias.size} ${if (destino.guias.size == 1) "guía" else "guías"}")
-                    if (destino.pesoKg > 0) add(Formato.kg(destino.pesoKg))
-                }
-                if (partes.isNotEmpty()) Text(partes.joinToString(" · "), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                EtiquetaEstadoDestino(estado)
-            }
-            Icon(painterResource(R.drawable.ic_chevron_right), null, tint = GpColores.TextoSecundario,
-                modifier = Modifier.padding(top = 8.dp).size(22.dp))
-        }
-    }
+    GpBadge(estado.etiqueta, variante)
 }

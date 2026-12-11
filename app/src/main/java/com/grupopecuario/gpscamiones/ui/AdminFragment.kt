@@ -1,5 +1,6 @@
 package com.grupopecuario.gpscamiones.ui
 
+import com.grupopecuario.gpscamiones.ui.ds.GpDialogo
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -82,7 +83,7 @@ class AdminFragment : Fragment() {
 
         // Cerrar Sesión
         binding.btnAdminLogout.setOnClickListener {
-            AlertDialog.Builder(requireContext())
+            GpDialogo.Builder(requireContext())
                 .setTitle("Cerrar Sesión")
                 .setMessage("¿Deseas cerrar la sesión administrativa? El servicio GPS en segundo plano continuará operando normalmente.")
                 .setPositiveButton("Cerrar Sesión") { _, _ ->
@@ -102,7 +103,7 @@ class AdminFragment : Fragment() {
             if (!session.isAuthenticated) {
                 act?.exigirSesionIniciada()
             } else if (config.asignadoDesdeWeb) {
-                AlertDialog.Builder(requireContext())
+                GpDialogo.Builder(requireContext())
                     .setTitle("Asignado desde la web")
                     .setMessage(
                         "Este celular está asignado al camión ${config.placaAsignadaWeb}" +
@@ -121,7 +122,7 @@ class AdminFragment : Fragment() {
                 }
                 dialog.show(parentFragmentManager, VehicleAssignmentDialog.TAG)
             } else {
-                AlertDialog.Builder(requireContext())
+                GpDialogo.Builder(requireContext())
                     .setTitle("Acceso Restringido")
                     .setMessage("Tu sesión está activa como ${session.role.displayName}. Solo un administrador puede cambiar la asignación del vehículo.")
                     .setPositiveButton("Entendido", null)

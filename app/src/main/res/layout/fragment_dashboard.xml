@@ -78,7 +78,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="sans-serif-medium"
+                        android:fontFamily="@font/inter_medium"
                         android:text="Verificando el servicio de telemetría GPS..."
                         android:textColor="@color/text_primary"
                         android:textSize="14sp" />
@@ -118,7 +118,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="6dp"
-                                    android:fontFamily="sans-serif-medium"
+                                    android:fontFamily="@font/inter_medium"
                                     android:text="@string/speed_label"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="11sp" />
@@ -171,7 +171,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="6dp"
-                                    android:fontFamily="sans-serif-medium"
+                                    android:fontFamily="@font/inter_medium"
                                     android:text="@string/accuracy_label"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="11sp" />
@@ -234,7 +234,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:background="@drawable/badge_status_neutral"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="@font/inter_medium"
                             android:paddingStart="8dp"
                             android:paddingTop="2dp"
                             android:paddingEnd="8dp"
@@ -306,7 +306,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
+                                android:fontFamily="@font/inter_medium"
                                 android:text="Hora Satélite (Lima): "
                                 android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
@@ -330,7 +330,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif-medium"
+                                android:fontFamily="@font/inter_medium"
                                 android:text="Registro Local SQLite: "
                                 android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
@@ -400,7 +400,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="6dp"
-                                android:fontFamily="sans-serif-medium"
+                                android:fontFamily="@font/inter_medium"
                                 android:text="@string/sqlite_total_records"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
@@ -457,7 +457,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="6dp"
-                                android:fontFamily="sans-serif-medium"
+                                android:fontFamily="@font/inter_medium"
                                 android:text="@string/sqlite_pending_sync"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />

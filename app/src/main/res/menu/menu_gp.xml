@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Navegación operativa de GP Rutas (personal de distribución) -->
+<!-- Navegación operativa de GP Rutas (íconos Lucide) -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@+id/menu_inicio" android:icon="@drawable/ic_home" android:title="Inicio" />
-    <item android:id="@+id/menu_ruta" android:icon="@drawable/ic_route" android:title="Mi ruta" />
-    <item android:id="@+id/menu_map" android:icon="@drawable/ic_map" android:title="Mapa" />
-    <item android:id="@+id/menu_alertas" android:icon="@drawable/ic_bell" android:title="Alertas" />
-    <item android:id="@+id/menu_perfil" android:icon="@drawable/ic_person" android:title="Perfil" />
+    <item android:id="@+id/menu_inicio" android:icon="@drawable/lucide_house" android:title="Inicio" />
+    <item android:id="@+id/menu_ruta" android:icon="@drawable/lucide_route" android:title="Mi ruta" />
+    <item android:id="@+id/menu_map" android:icon="@drawable/lucide_map" android:title="Mapa" />
+    <item android:id="@+id/menu_alertas" android:icon="@drawable/lucide_bell" android:title="Alertas" />
+    <item android:id="@+id/menu_perfil" android:icon="@drawable/lucide_user" android:title="Perfil" />
 </menu>

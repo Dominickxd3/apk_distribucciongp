@@ -122,8 +122,8 @@ class DestinoActivity : AppCompatActivity() {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(d.destino.clienteNombre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            LineaIcono(R.drawable.ic_place, d.destino.direccion ?: "Dirección no registrada: use la ubicación del destino")
-                            if (d.destino.pesoKg > 0) LineaIcono(R.drawable.ic_truck, "Carga para este cliente: ${Formato.kg(d.destino.pesoKg)}", GpColores.Texto)
+                            LineaIcono(R.drawable.lucide_map_pin, d.destino.direccion ?: "Dirección no registrada: use la ubicación del destino")
+                            if (d.destino.pesoKg > 0) LineaIcono(R.drawable.lucide_truck, "Carga para este cliente: ${Formato.kg(d.destino.pesoKg)}", GpColores.Texto)
                             EtiquetaEstadoDestino(d.estado)
                             d.llegadaMs?.let {
                                 Text("Llegada registrada a las ${Formato.hora(it)}", fontSize = 14.sp, color = GpColores.Verde, fontWeight = FontWeight.SemiBold)
@@ -156,14 +156,13 @@ class DestinoActivity : AppCompatActivity() {
             }
         }
         if (confirmarLlegada) {
-            AlertDialog(
-                onDismissRequest = { confirmarLlegada = false },
-                title = { Text("Registrar llegada") },
-                text = { Text("¿Confirma que llegó a ${d.destino.clienteNombre}?") },
-                confirmButton = {
-                    TextButton(onClick = { confirmarLlegada = false; registrarLlegada(d) }) { Text("Confirmar") }
-                },
-                dismissButton = { TextButton(onClick = { confirmarLlegada = false }) { Text("Cancelar") } }
+            com.grupopecuario.gpscamiones.ui.ds.GpDialog(
+                title = "¿Registrar llegada?",
+                description = "Confirma que llegaste a ${d.destino.clienteNombre}.",
+                confirmText = "Confirmar",
+                onConfirm = { confirmarLlegada = false; registrarLlegada(d) },
+                onDismiss = { confirmarLlegada = false },
+                icon = R.drawable.lucide_map_pin
             )
         }
     }
@@ -172,7 +171,7 @@ class DestinoActivity : AppCompatActivity() {
     private fun BotonNavegacion(texto: String, modifier: Modifier, habilitado: Boolean, principal: Boolean, alPulsar: () -> Unit) {
         val forma = RoundedCornerShape(12.dp)
         val contenido: @Composable RowScope.() -> Unit = {
-            Icon(painterResource(R.drawable.ic_navigation), null, modifier = Modifier.size(20.dp))
+            Icon(painterResource(R.drawable.lucide_navigation), null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(texto, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
@@ -219,7 +218,7 @@ class DestinoActivity : AppCompatActivity() {
                             Text("${p.productos.size} ${if (p.productos.size == 1) "producto" else "productos"} · ${Formato.kg(p.pesoKg)}",
                                 fontSize = 13.sp, color = GpColores.TextoSecundario)
                         }
-                        Icon(painterResource(if (abierto) R.drawable.ic_expand_less else R.drawable.ic_expand_more), "Ver productos",
+                        Icon(painterResource(if (abierto) R.drawable.lucide_chevron_up else R.drawable.lucide_chevron_down), "Ver productos",
                             tint = GpColores.TextoSecundario)
                     }
                     if (abierto) p.productos.forEach { pr ->

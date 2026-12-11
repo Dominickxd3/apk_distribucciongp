@@ -378,6 +378,35 @@ class GPSDatabaseHelper(context: Context) :
     }
 
     // Obtener la última ubicación registrada
+    /** Últimas posiciones guardadas, la más reciente primero (solo lectura; el mapa la usa para la orientación). */
+    fun obtenerUbicacionesRecientes(limite: Int): List<UltimaUbicacion> {
+        readableDatabase.rawQuery(
+            """
+            SELECT latitud, longitud, precision_m, fecha_gps_utc, fecha_registro_utc,
+                   velocidad_m_s, es_simulada, sincronizado
+            FROM $TABLA
+            ORDER BY fecha_gps_utc DESC, rowid DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limite.toString())
+        ).use { cursor ->
+            val lista = ArrayList<UltimaUbicacion>(limite)
+            while (cursor.moveToNext()) {
+                lista += UltimaUbicacion(
+                    latitud = cursor.getDouble(0),
+                    longitud = cursor.getDouble(1),
+                    precision = cursor.getFloat(2),
+                    fechaGPS = cursor.getLong(3),
+                    fechaRegistro = cursor.getLong(4),
+                    velocidad = if (cursor.isNull(5)) null else cursor.getFloat(5),
+                    esSimulada = cursor.getInt(6) == 1,
+                    sincronizado = cursor.getInt(7) == 1
+                )
+            }
+            return lista
+        }
+    }
+
     fun obtenerUltimaUbicacion(): UltimaUbicacion? {
         readableDatabase.rawQuery(
             """

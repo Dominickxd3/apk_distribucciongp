@@ -45,7 +45,9 @@ data class EstadoOperativo(
     val alertasSinResponder: Int,
     val usuario: String,
     val correo: String,
-    val rol: String
+    val rol: String,
+    val notificacionesSinLeer: Int = 0,
+    val ultimoEnvioMs: Long = 0L
 ) {
     enum class Conexion(val texto: String) {
         CONECTADO("Conectado"),
@@ -87,7 +89,9 @@ data class EstadoOperativo(
                 alertasSinResponder = registro.contarAlertasSinResponder(),
                 usuario = sesion.displayName.ifBlank { sesion.username },
                 correo = sesion.email,
-                rol = if (com.grupopecuario.gpscamiones.auth.PermisosSistemas.esUsuarioSistemas(sesion.username)) "Sistemas" else sesion.role.displayName
+                rol = if (com.grupopecuario.gpscamiones.auth.PermisosSistemas.esUsuarioSistemas(sesion.username)) "Sistemas" else sesion.role.displayName,
+                notificacionesSinLeer = com.grupopecuario.gpscamiones.notificaciones.Notificaciones.sinLeer(ctx),
+                ultimoEnvioMs = DiagnosticoSync.ultimoOkMs(ctx)
             )
         }
     }
@@ -109,6 +113,8 @@ abstract class PantallaGp<T : Any> : Fragment(), Refrescable {
 
     companion object {
         private val lector = Executors.newSingleThreadExecutor()
+        /** Consultas a la web aparte, para que una red lenta no retrase la lectura de SQLite. */
+        private val red = Executors.newSingleThreadExecutor()
     }
 
     protected abstract fun cargar(context: Context): T
@@ -134,11 +140,43 @@ abstract class PantallaGp<T : Any> : Fragment(), Refrescable {
     override fun onResume() {
         super.onResume()
         refrescar()
+        consultarWeb()
     }
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden) refrescar()
+        if (!hidden) { refrescar(); consultarWeb() }
+    }
+
+    /** Pide a la web el camión y la ruta al abrir la pantalla, sin esperar al servicio GPS. */
+    private fun consultarWeb() {
+        val ctx = context?.applicationContext ?: return
+        red.execute {
+            try {
+                val operacion = OperacionRepository.getInstance(ctx)
+                if (OperacionRepository.hayInternet(ctx) &&
+                    operacion.debeRefrescar(intervaloMs = OperacionRepository.INTERVALO_REFRESCO_PANTALLA_MS) &&
+                    operacion.refrescar()
+                ) {
+                    principal.post { if (isAdded) refrescar() }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("GPRutas", "No se pudo consultar la web al abrir la pantalla", e)
+            }
+        }
+    }
+
+    /** Consulta la web ya mismo (botón "Actualizar"); devuelve si se obtuvo respuesta. */
+    protected fun forzarConsultaWeb(alTerminar: (Boolean) -> Unit) {
+        val ctx = context?.applicationContext ?: return
+        red.execute {
+            val ok = try {
+                OperacionRepository.hayInternet(ctx) && OperacionRepository.getInstance(ctx).refrescar()
+            } catch (e: Exception) {
+                android.util.Log.w("GPRutas", "No se pudo actualizar desde la web", e); false
+            }
+            principal.post { if (isAdded) { refrescar(); alTerminar(ok) } }
+        }
     }
 
     override fun refrescar() {

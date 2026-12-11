@@ -7,6 +7,7 @@ import android.util.Log
 import com.grupopecuario.gpscamiones.DiagnosticoSync
 import com.grupopecuario.gpscamiones.auth.AuthManager
 import com.grupopecuario.gpscamiones.config.ConfigManager
+import com.grupopecuario.gpscamiones.notificaciones.Notificaciones
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -31,8 +32,15 @@ class OperacionRepository private constructor(context: Context) {
         private const val KEY_RUTA_VISITADAS = "ruta_visitadas_id"
         private const val KEY_VISITADAS = "ruta_paradas_visitadas"
 
-        /** Cada cuánto se vuelve a consultar la web mientras hay internet. */
-        const val INTERVALO_REFRESCO_MS = 10 * 60 * 1000L
+        /**
+         * Cada cuánto se vuelve a consultar la web mientras hay internet. Va junto con el
+         * envío de posiciones (cada 30 s), así un cambio de camión o ruta hecho en la web
+         * llega al celular en menos de un minuto. Es una consulta pequeña (GET de unos KB).
+         */
+        const val INTERVALO_REFRESCO_MS = 25_000L
+
+        /** Al abrir una pantalla se consulta la web si la última consulta tiene más de esto. */
+        const val INTERVALO_REFRESCO_PANTALLA_MS = 10_000L
 
         @Volatile
         private var instance: OperacionRepository? = null
@@ -162,8 +170,8 @@ class OperacionRepository private constructor(context: Context) {
     val ultimoError: String
         get() = prefs.getString(KEY_ULTIMO_ERROR, "") ?: ""
 
-    fun debeRefrescar(ahora: Long = System.currentTimeMillis()): Boolean =
-        ahora - prefs.getLong(KEY_ULTIMO_INTENTO_MS, 0L) >= INTERVALO_REFRESCO_MS
+    fun debeRefrescar(ahora: Long = System.currentTimeMillis(), intervaloMs: Long = INTERVALO_REFRESCO_MS): Boolean =
+        ahora - prefs.getLong(KEY_ULTIMO_INTENTO_MS, 0L) >= intervaloMs
 
     /**
      * Consulta la web. Debe llamarse en un hilo de fondo. Si falla se conserva la
@@ -217,6 +225,7 @@ class OperacionRepository private constructor(context: Context) {
             val texto = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val ahora = System.currentTimeMillis()
             val nueva = parsear(JSONObject(texto), ahora)
+            avisarCambios(actual(), nueva)
             prefs.edit()
                 .putString(KEY_JSON, texto)
                 .putLong(KEY_DESCARGADA_MS, ahora)
@@ -238,6 +247,27 @@ class OperacionRepository private constructor(context: Context) {
             false
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** Deja una notificación en la campana de Inicio si la web cambió el camión o la ruta. */
+    private fun avisarCambios(antes: ConfiguracionOperativa, nueva: ConfiguracionOperativa) {
+        val placaAntes = if (config.asignadoDesdeWeb) config.placaAsignadaWeb else ""
+        val placaNueva = nueva.vehiculo?.takeIf { nueva.asignado }?.placa?.trim()?.uppercase()?.take(15).orEmpty()
+        if (placaNueva != placaAntes) {
+            if (placaNueva.isNotBlank()) {
+                Notificaciones.agregar(appContext, "Camión asignado: $placaNueva",
+                    "Distribución asignó este celular al camión $placaNueva.")
+            } else {
+                Notificaciones.agregar(appContext, "Sin camión asignado",
+                    "Distribución quitó la asignación de camión de este celular.")
+            }
+        }
+        val ruta = nueva.ruta
+        if (ruta != null && ruta.id != antes.ruta?.id) {
+            val paradas = ruta.paradas.size
+            Notificaciones.agregar(appContext, "Nueva ruta: ${ruta.nombre.ifBlank { "sin nombre" }}",
+                "$paradas ${if (paradas == 1) "parada" else "paradas"}${if (ruta.fecha.isNotBlank()) " para el ${ruta.fecha}" else ""}.")
         }
     }
 
