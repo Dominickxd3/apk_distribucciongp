@@ -364,6 +364,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val contexto = applicationContext
+        Thread {
+            EstadoUbicacionMovil.registrar(contexto)
+            if (OperacionRepository.hayInternet(contexto)) {
+                GPSSyncClient(contexto).sincronizarEstadosUbicacion()
+            }
+        }.start()
         if (enSistemas && !tieneAccesoTecnico()) salirDeSistemas()
         val prefs = getSharedPreferences(GPSLocationService.PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(GPSLocationService.KEY_ENABLED, false) &&

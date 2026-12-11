@@ -161,6 +161,22 @@ class GPSLocationService : Service() {
 
     private val cambiosUbicacion = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val apagando = intent.action == Intent.ACTION_SHUTDOWN
+            val cambio = EstadoUbicacionMovil.registrar(context, apagando)
+            if (apagando) {
+                if (cambio && OperacionRepository.hayInternet(context)) {
+                    val pendiente = goAsync()
+                    Thread {
+                        try {
+                            syncClient.sincronizarEstadosUbicacion(apagando = true)
+                        } finally {
+                            pendiente.finish()
+                        }
+                    }.start()
+                }
+                return
+            }
+            if (cambio) programarSincronizacion(forzar = true)
             if (!ubicacionActivada(context)) {
                 informarUbicacionDesactivada()
             } else if (seguimientoIniciado) {
@@ -262,11 +278,12 @@ class GPSLocationService : Service() {
         } catch (e: Exception) {
             Log.w("GPSCamiones", "No se pudo escuchar cambios de red", e)
         }
+        EstadoUbicacionMovil.registrar(this)
         programarSincronizacion(forzar = true)
         ContextCompat.registerReceiver(
             this,
             cambiosUbicacion,
-            IntentFilter(LocationManager.MODE_CHANGED_ACTION),
+            IntentFilter(LocationManager.MODE_CHANGED_ACTION).apply { addAction(Intent.ACTION_SHUTDOWN) },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         Log.i("GPSCamiones", "GPSLocationService creado")

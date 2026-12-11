@@ -74,6 +74,7 @@ class GPSSyncClient(context: Context) {
         if (!vaciando.compareAndSet(false, true)) return 0
         var total = 0
         try {
+            total += sincronizarEstadosUbicacion()
             for (lote in 0 until MAX_LOTES_POR_VACIADO) {
                 val subidos = sincronizarPendientes()
                 total += subidos
@@ -94,6 +95,21 @@ class GPSSyncClient(context: Context) {
         }
         if (total > 0) Log.i("GPSCamiones", "Sincronización: $total registros confirmados por la web")
         return total
+    }
+
+    internal fun sincronizarEstadosUbicacion(apagando: Boolean = false): Int {
+        val registro = RegistroOperativo.getInstance(appContext)
+        val pendientes = registro.estadosUbicacionPendientes()
+        if (pendientes.isEmpty()) return 0
+        val cred = credenciales() ?: return 0
+        val url = OperacionRepository.urlBase(config) + "/api/mobile/device/location-states"
+        if (!urlPermitida(url)) return 0
+        val ids = pendientes.map { it.getString("id") }.toSet()
+        val body = JSONObject().put("states", JSONArray(pendientes))
+        val confirmados = enviar(url, cred, body, tolerarRutaNoPublicada = true, tiempoCorto = apagando)
+            ?.distinct()?.filter { it in ids }.orEmpty()
+        registro.confirmarEstadosUbicacion(confirmados)
+        return confirmados.size
     }
 
     private fun sincronizarEntregas(): Int {
@@ -229,11 +245,14 @@ class GPSSyncClient(context: Context) {
     }
 
     /** POST del lote; devuelve los ids confirmados o null si falló la conexión o el servidor. */
-    private fun enviar(serverUrl: String, cred: Credenciales, body: JSONObject): List<String>? {
+    private fun enviar(
+        serverUrl: String, cred: Credenciales, body: JSONObject, tolerarRutaNoPublicada: Boolean = false,
+        tiempoCorto: Boolean = false
+    ): List<String>? {
         val connection = (URL(serverUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 20_000
+            connectTimeout = if (tiempoCorto) 2_000 else 15_000
+            readTimeout = if (tiempoCorto) 3_000 else 20_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
@@ -242,6 +261,7 @@ class GPSSyncClient(context: Context) {
         return try {
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
             val code = connection.responseCode
+            if (code == 404 && tolerarRutaNoPublicada) return null
             if (code !in 200..299) {
                 val mensaje = mensajeServidor(connection)
                 val estado = DiagnosticoSync.clasificarHttp(code)

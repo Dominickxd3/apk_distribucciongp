@@ -539,6 +539,44 @@ class RegistroOperativo private constructor(context: Context) {
         db.update(ENTREGAS, valores, "id IN ($marcadores)", ids.toTypedArray())
     }
 
+    @Synchronized
+    internal fun registrarEstadoUbicacion(estado: String): Boolean {
+        val ctx = contexto()
+        val anterior = db.rawQuery(
+            "SELECT datos_json FROM $COLA WHERE tipo = 'LOCATION_STATE' AND device_id = ? ORDER BY rowid DESC LIMIT 1",
+            arrayOf(ctx.deviceId)
+        ).use { cursor -> if (cursor.moveToFirst()) JSONObject(cursor.getString(0)).optString("state") else null }
+        if (estado == anterior) return false
+        agregarEvento("LOCATION_STATE", datos = JSONObject().put("state", estado))
+        return true
+    }
+
+    internal fun estadosUbicacionPendientes(): List<JSONObject> =
+        db.rawQuery(
+            "SELECT id, fecha_ms, placa, device_id, datos_json FROM $COLA " +
+                "WHERE tipo = 'LOCATION_STATE' AND sync_estado <> ? ORDER BY rowid LIMIT 50",
+            arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(JSONObject().apply {
+                        put("id", cursor.getString(0))
+                        put("timestamp", cursor.getLong(1))
+                        put("plate", cursor.getString(2))
+                        put("deviceId", cursor.getString(3))
+                        put("state", JSONObject(cursor.getString(4)).getString("state"))
+                    })
+                }
+            }
+        }
+
+    internal fun confirmarEstadosUbicacion(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val valores = ContentValues().apply { put("sync_estado", EsquemaGpRutas.SYNC_CONFIRMADO) }
+        val marcadores = ids.joinToString(",") { "?" }
+        db.update(COLA, valores, "tipo = 'LOCATION_STATE' AND id IN ($marcadores)", ids.toTypedArray())
+    }
+
     private fun contar(sql: String, args: Array<String>?): Int =
         db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 }
