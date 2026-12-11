@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -167,7 +168,7 @@ class EntregaActivity : AppCompatActivity() {
             Encabezado(antetitulo = guia?.let { "Guía $it" } ?: "Destino %02d".format(dest.orden),
                 titulo = "Registrar entrega", alVolver = { finish() })
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+                Modifier.imePadding().verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(dest.clienteNombre, fontSize = 18.sp, fontWeight = FontWeight.Bold)

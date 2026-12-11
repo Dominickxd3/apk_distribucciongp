@@ -1,4 +1,4 @@
-# Genera el APK de desarrollo (debug) de GP Rutas.
+﻿# Genera el APK de desarrollo (debug) de GP Rutas.
 # Uso:  .\compilar.ps1            compila
 #       .\compilar.ps1 -Pruebas   además ejecuta las pruebas unitarias
 param([switch]$Pruebas)
