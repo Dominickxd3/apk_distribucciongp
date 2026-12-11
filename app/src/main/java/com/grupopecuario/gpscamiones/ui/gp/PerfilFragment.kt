@@ -106,7 +106,7 @@ class PerfilFragment : PantallaGp<PerfilFragment.Datos>() {
                     GpSeparator()
                     GpSettingsRow(
                         R.drawable.lucide_map_pin, "Seguimiento GPS",
-                        value = if (o.seguimientoActivo) "Activo" else "Inactivo",
+                        value = o.motivoGpsInactivo ?: "Activo",
                         valueTone = if (o.seguimientoActivo) GpTone.Success else GpTone.Danger,
                         onClick = if (o.seguimientoActivo) null else ({ principal?.solicitarInicioSeguimiento() })
                     )

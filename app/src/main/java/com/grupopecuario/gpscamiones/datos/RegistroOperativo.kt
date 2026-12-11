@@ -1,5 +1,7 @@
 package com.grupopecuario.gpscamiones.datos
 
+import com.grupopecuario.gpscamiones.CambiosOperativos
+
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -229,6 +231,7 @@ class RegistroOperativo private constructor(context: Context) {
         }
         v.put("datos_json", datos.toString())
         db.insertWithOnConflict(COLA, null, v, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE)
+        CambiosOperativos.notificar()
         return id
     }
 
@@ -537,6 +540,7 @@ class RegistroOperativo private constructor(context: Context) {
         val valores = ContentValues().apply { put("sync_estado", EsquemaGpRutas.SYNC_CONFIRMADO) }
         val marcadores = ids.joinToString(",") { "?" }
         db.update(ENTREGAS, valores, "id IN ($marcadores)", ids.toTypedArray())
+        CambiosOperativos.notificar()
     }
 
     @Synchronized
@@ -575,6 +579,7 @@ class RegistroOperativo private constructor(context: Context) {
         val valores = ContentValues().apply { put("sync_estado", EsquemaGpRutas.SYNC_CONFIRMADO) }
         val marcadores = ids.joinToString(",") { "?" }
         db.update(COLA, valores, "tipo = 'LOCATION_STATE' AND id IN ($marcadores)", ids.toTypedArray())
+        CambiosOperativos.notificar()
     }
 
     private fun contar(sql: String, args: Array<String>?): Int =

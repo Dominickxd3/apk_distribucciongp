@@ -114,16 +114,20 @@ class GPSLocationService : Service() {
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val ahora = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val cambio = ahora != conInternet
+            conInternet = ahora
+            if (cambio) CambiosOperativos.notificar()
             // Solo en la transición "sin señal → con señal", no en cada cambio de intensidad
-            if (ahora && !conInternet) {
+            if (ahora && cambio) {
                 Log.i("GPSCamiones", "Señal recuperada: subiendo datos acumulados")
+                EstadoUbicacionMovil.enviarPendientes(this@GPSLocationService)
                 programarSincronizacion(forzar = true)
             }
-            conInternet = ahora
         }
 
         override fun onLost(network: Network) {
             conInternet = false
+            CambiosOperativos.notificar()
         }
     }
 
@@ -176,7 +180,7 @@ class GPSLocationService : Service() {
                 }
                 return
             }
-            if (cambio) programarSincronizacion(forzar = true)
+            if (cambio) EstadoUbicacionMovil.enviarPendientes(context)
             if (!ubicacionActivada(context)) {
                 informarUbicacionDesactivada()
             } else if (seguimientoIniciado) {
@@ -495,8 +499,9 @@ class GPSLocationService : Service() {
         detalle: String,
         guardarTimestampUbicacion: Boolean = false
     ) {
-        val editor = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .edit()
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val cambio = prefs.getString(KEY_ESTADO, null) != estado
+        val editor = prefs.edit()
             .putString(KEY_ESTADO, estado)
             .putString(KEY_ESTADO_DETALLE, detalle)
             .putLong(KEY_ULTIMO_CAMBIO_ESTADO_MS, System.currentTimeMillis())
@@ -506,6 +511,7 @@ class GPSLocationService : Service() {
         }
 
         editor.apply()
+        if (cambio) CambiosOperativos.notificar()
     }
 
     private fun crearCanalNotificacion() {

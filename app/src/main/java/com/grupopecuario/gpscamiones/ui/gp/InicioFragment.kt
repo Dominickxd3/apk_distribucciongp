@@ -76,7 +76,7 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
 
                 if (!datos.seguimientoActivo) {
                     GpAlert(
-                        "Seguimiento GPS inactivo",
+                        datos.motivoGpsInactivo ?: "Seguimiento GPS inactivo",
                         description = "Actívelo para registrar el recorrido del vehículo durante la jornada.",
                         tone = GpTone.Danger, icon = R.drawable.lucide_triangle_alert,
                         action = { GpButton("Activar seguimiento", { principal?.solicitarInicioSeguimiento() }, fullWidth = true) }
@@ -147,7 +147,7 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
     @Composable
     private fun EstadoEnvio(datos: EstadoOperativo) {
         val (color, estado) = when {
-            !datos.seguimientoActivo -> GpColor.Danger to "GPS apagado"
+            !datos.seguimientoActivo -> GpColor.Danger to (datos.motivoGpsInactivo ?: "Seguimiento GPS inactivo")
             datos.conexion == EstadoOperativo.Conexion.SIN_INTERNET -> GpColor.Warning to "Sin internet"
             datos.conexion == EstadoOperativo.Conexion.ENVIO_DETENIDO -> GpColor.Danger to "Envío detenido"
             else -> GpColor.Success to "GPS activo"

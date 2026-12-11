@@ -5,6 +5,9 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +30,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.grupopecuario.gpscamiones.auth.AuthManager
 import com.grupopecuario.gpscamiones.databinding.ActivityMainBinding
 import com.grupopecuario.gpscamiones.ui.AdminFragment
@@ -38,11 +44,14 @@ import com.grupopecuario.gpscamiones.ui.gp.AlertasFragment
 import com.grupopecuario.gpscamiones.ui.gp.InicioFragment
 import com.grupopecuario.gpscamiones.ui.gp.MiRutaFragment
 import com.grupopecuario.gpscamiones.ui.gp.PerfilFragment
+import com.grupopecuario.gpscamiones.ui.gp.PantallaCarga
+import com.grupopecuario.gpscamiones.ui.gp.EstadoOperativo
 import com.grupopecuario.gpscamiones.ui.gp.Refrescable
 import com.grupopecuario.gpscamiones.auth.AuthManager as Sesiones
 import com.grupopecuario.gpscamiones.auth.PermisosSistemas
 import com.grupopecuario.gpscamiones.config.ConfigManager
 import com.grupopecuario.gpscamiones.operacion.OperacionRepository
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -68,12 +77,38 @@ class MainActivity : AppCompatActivity() {
     private var enSistemas = false
 
     private var activeFragment: Fragment? = null
+    private val red by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var observandoRed = false
+    private val cambiosRed = object : ConnectivityManager.NetworkCallback() {
+        private var ultimoEstado: Boolean? = null
 
-    // Temporizador de refresco periódico (~5 segundos según requerimiento)
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val validada = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (validada == ultimoEstado) return
+            ultimoEstado = validada
+            CambiosOperativos.notificar()
+        }
+
+        override fun onLost(network: Network) {
+            ultimoEstado = null
+            CambiosOperativos.notificar()
+        }
+    }
+    private var leyendoInsignia = false
+    private var cambioProgramado = false
+    private val refrescarPorCambio = Runnable {
+        cambioProgramado = false
+        actualizarInsigniaAlertas()
+        val visible = activeFragment
+        (visible as? Refrescable)?.refrescar()
+        (visible as? MapFragment)?.actualizarMapaConDatosSQLite()
+    }
+
+    // Respaldo para antigüedad de lecturas y pantallas técnicas que siguen consultando periódicamente.
     private val actualizadorPeriodico = object : Runnable {
         override fun run() {
             refrescarPantallaActiva()
-            handler.postDelayed(this, 5000L)
+            handler.postDelayed(this, 10_000L)
         }
     }
 
@@ -132,10 +167,28 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         configurarVentanaEInsets()
-        configurarNavegacion(savedInstanceState)
+        configurarNavegacion()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                CambiosOperativos.flujo.collect {
+                    if (!cambioProgramado) {
+                        cambioProgramado = true
+                        handler.postDelayed(refrescarPorCambio, 80L)
+                    }
+                }
+            }
+        }
         solicitarPermisoNotificaciones()
         procesarIntentoAutoInicio(intent)
         exigirSesionIniciada()
+        if (savedInstanceState == null && AuthManager.getInstance(this).isUserLoggedIn) {
+            val app = applicationContext
+            PantallaCarga.mostrar(this, PantallaCarga.primerNombre(AuthManager.getInstance(this).getCurrentSession().displayName)) {
+                // Abre SQLite y lee la jornada antes de mostrar Inicio
+                EstadoOperativo.cargar(app)
+                com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(app).paradasConAlerta()
+            }
+        }
     }
 
     /**
@@ -185,19 +238,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun configurarNavegacion(savedInstanceState: Bundle?) {
-        // Inicializar fragmentos en FragmentManager
-        // Siempre se empieza en Inicio (no se recrean los fragmentos anteriores)
-        supportFragmentManager.fragments.forEach { supportFragmentManager.beginTransaction().remove(it).commitNow() }
+    private fun configurarNavegacion() {
+        // Se empieza en Inicio. Las otras pestañas se crean al abrirlas.
+        val anteriores = supportFragmentManager.fragments
         supportFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
+            .apply { anteriores.forEach { remove(it) } }
             .add(R.id.nav_host_container, inicioFragment, "inicio")
-            .add(R.id.nav_host_container, rutaFragment, "ruta").hide(rutaFragment)
-            .add(R.id.nav_host_container, mapFragment, "map").hide(mapFragment)
-            .add(R.id.nav_host_container, alertasFragment, "alertas").hide(alertasFragment)
-            .add(R.id.nav_host_container, perfilFragment, "perfil").hide(perfilFragment)
-            .add(R.id.nav_host_container, dashboardFragment, "dashboard").hide(dashboardFragment)
-            .add(R.id.nav_host_container, historyFragment, "history").hide(historyFragment)
-            .add(R.id.nav_host_container, adminFragment, "admin").hide(adminFragment)
             .commitNow()
         activeFragment = inicioFragment
 
@@ -246,12 +293,15 @@ class MainActivity : AppCompatActivity() {
     private fun cambiarFragmento(nuevo: Fragment) {
         if (activeFragment == nuevo) return
 
-        val transaction = supportFragmentManager.beginTransaction()
-        activeFragment?.let { transaction.hide(it) }
-        transaction.show(nuevo).commit()
+        val transaction = supportFragmentManager.beginTransaction().setReorderingAllowed(true)
+            .setCustomAnimations(R.anim.gp_pestana_entrar, R.anim.gp_pestana_salir)
+        activeFragment?.let { transaction.hide(it).setMaxLifecycle(it, Lifecycle.State.STARTED) }
+        if (nuevo.isAdded) transaction.show(nuevo)
+        else transaction.add(R.id.nav_host_container, nuevo, nuevo.javaClass.name)
+        transaction.setMaxLifecycle(nuevo, Lifecycle.State.RESUMED).commitNow()
         activeFragment = nuevo
 
-        refrescarPantallaActiva()
+        actualizarInsigniaAlertas()
     }
 
     fun navegarAMapa() {
@@ -315,12 +365,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actualizarInsigniaAlertas() {
-        if (enSistemas) return
+        if (enSistemas || leyendoInsignia) return
+        leyendoInsignia = true
         Thread {
             val n = try {
                 com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(this).contarAlertasSinResponder()
             } catch (e: Exception) { 0 }
             runOnUiThread {
+                leyendoInsignia = false
                 if (enSistemas || isFinishing) return@runOnUiThread
                 if (n > 0) binding.bottomNavigation.getOrCreateBadge(R.id.menu_alertas).number = n
                 else binding.bottomNavigation.removeBadge(R.id.menu_alertas)
@@ -360,6 +412,12 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         handler.post(actualizadorPeriodico)
+        try {
+            red?.registerDefaultNetworkCallback(cambiosRed)
+            observandoRed = red != null
+        } catch (e: RuntimeException) {
+            Log.w("GPSCamiones", "No se pudo observar la conexión en pantalla", e)
+        }
     }
 
     override fun onResume() {
@@ -455,16 +513,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         handler.removeCallbacks(actualizadorPeriodico)
+        handler.removeCallbacks(refrescarPorCambio)
+        cambioProgramado = false
+        if (observandoRed) {
+            red?.unregisterNetworkCallback(cambiosRed)
+            observandoRed = false
+        }
         super.onStop()
     }
 
     private fun refrescarPantallaActiva() {
         actualizarInsigniaAlertas()
-        (activeFragment as? Refrescable)?.refrescar()
-        when (activeFragment) {
-            dashboardFragment -> dashboardFragment.actualizarDatos()
-            mapFragment -> mapFragment.actualizarMapaConDatosSQLite()
-            adminFragment -> adminFragment.actualizarDatos()
+        when (val visible = activeFragment) {
+            is Refrescable -> visible.refrescar()
+            is DashboardFragment -> visible.actualizarDatos()
+            is AdminFragment -> visible.actualizarDatos()
         }
     }
 

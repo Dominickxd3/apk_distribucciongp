@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import com.grupopecuario.gpscamiones.DiagnosticoSync
+import com.grupopecuario.gpscamiones.EstadoUbicacionMovil
 import com.grupopecuario.gpscamiones.GPSLocationService
 import com.grupopecuario.gpscamiones.auth.AuthManager
 import com.grupopecuario.gpscamiones.config.ConfigManager
@@ -37,6 +38,7 @@ data class EstadoOperativo(
     val asignadoDesdeWeb: Boolean,
     val conexion: Conexion,
     val seguimientoActivo: Boolean,
+    val motivoGpsInactivo: String?,
     val despacho: EstadoDespacho,
     val avance: Map<String, AvanceDestino>,
     val estados: Map<String, EstadoDestino>,
@@ -74,13 +76,19 @@ data class EstadoOperativo(
             val habilitado = ctx.getSharedPreferences(GPSLocationService.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(GPSLocationService.KEY_ENABLED, false)
             val sesion = AuthManager.getInstance(ctx).getCurrentSession()
+            val motivoGpsInactivo = when (EstadoUbicacionMovil.estadoActual(ctx)) {
+                "UBICACION_DESACTIVADA" -> "Ubicación desactivada"
+                "PERMISO_UBICACION_FALTANTE" -> "Falta permiso de ubicación"
+                else -> if (habilitado && GPSLocationService.isServiceRunning) null else "Seguimiento GPS inactivo"
+            }
             val placa = (despacho as? EstadoDespacho.Disponible)?.despacho?.placa
                 ?: config.placaAsignadaWeb.takeIf { config.asignadoDesdeWeb }.orEmpty()
             return EstadoOperativo(
                 placa = placa,
                 asignadoDesdeWeb = config.asignadoDesdeWeb,
                 conexion = conexion,
-                seguimientoActivo = habilitado && GPSLocationService.isServiceRunning,
+                seguimientoActivo = motivoGpsInactivo == null,
+                motivoGpsInactivo = motivoGpsInactivo,
                 despacho = despacho,
                 avance = avance,
                 estados = estados,
@@ -110,6 +118,8 @@ abstract class PantallaGp<T : Any> : Fragment(), Refrescable {
 
     private val datos = mutableStateOf<T?>(null)
     private val principal = Handler(Looper.getMainLooper())
+    private var cargando = false
+    private var recargaPendiente = false
 
     companion object {
         private val lector = Executors.newSingleThreadExecutor()
@@ -141,11 +151,6 @@ abstract class PantallaGp<T : Any> : Fragment(), Refrescable {
         super.onResume()
         refrescar()
         consultarWeb()
-    }
-
-    override fun onHiddenChanged(hidden: Boolean) {
-        super.onHiddenChanged(hidden)
-        if (!hidden) { refrescar(); consultarWeb() }
     }
 
     /** Pide a la web el camión y la ruta al abrir la pantalla, sin esperar al servicio GPS. */
@@ -181,11 +186,24 @@ abstract class PantallaGp<T : Any> : Fragment(), Refrescable {
 
     override fun refrescar() {
         val ctx = context?.applicationContext ?: return
+        if (isHidden) return
+        if (cargando) {
+            recargaPendiente = true
+            return
+        }
+        cargando = true
         lector.execute {
             val nuevo = try { cargar(ctx) } catch (e: Exception) {
                 android.util.Log.e("GPRutas", "No se pudo cargar la pantalla", e); null
             }
-            if (nuevo != null) principal.post { if (isAdded) datos.value = nuevo }
+            principal.post {
+                cargando = false
+                if (nuevo != null && isAdded) datos.value = nuevo
+                if (recargaPendiente) {
+                    recargaPendiente = false
+                    refrescar()
+                }
+            }
         }
     }
 }

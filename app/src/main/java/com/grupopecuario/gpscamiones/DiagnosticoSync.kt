@@ -66,6 +66,7 @@ object DiagnosticoSync {
             .putInt(KEY_HTTP, codigoHttp)
         if (estado == Estado.OK) editor.putLong(KEY_ULTIMO_OK, ahora)
         editor.apply()
+        CambiosOperativos.notificar()
         val mensaje = "Sincronización [$estado${if (codigoHttp > 0) " HTTP $codigoHttp" else ""}]: $detalle"
         if (estado == Estado.OK) Log.i("GPSCamiones", mensaje) else Log.w("GPSCamiones", mensaje)
     }

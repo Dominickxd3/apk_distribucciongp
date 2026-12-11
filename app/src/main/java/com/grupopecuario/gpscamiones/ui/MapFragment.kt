@@ -117,6 +117,8 @@ class MapFragment : Fragment() {
     private var primeraVez = true
     private var encuadrado = false
     private var ciclo = 0
+    private var leyendo = false
+    private var refrescoPendiente = false
     private var pulso: ObjectAnimator? = null
 
     private val repetir = object : Runnable {
@@ -176,13 +178,19 @@ class MapFragment : Fragment() {
     }
 
     /** Compatibilidad: MainActivity la llama al volver a esta pestaña. */
-    fun actualizarMapaConDatosSQLite() = leer()
+    fun actualizarMapaConDatosSQLite() = leer(forzarDespacho = true)
 
     // ---------- Lectura de datos (en segundo plano) ----------
 
-    private fun leer() {
+    private fun leer(forzarDespacho: Boolean = false) {
+        if (_binding == null || !isResumed || isHidden) return
         val ctx = context?.applicationContext ?: return
-        val conDespacho = ciclo % CICLOS_DESPACHO == 0 || estado == null
+        if (leyendo) {
+            refrescoPendiente = refrescoPendiente || forzarDespacho
+            return
+        }
+        leyendo = true
+        val conDespacho = forzarDespacho || ciclo % CICLOS_DESPACHO == 0 || estado == null
         ciclo++
         lector.execute {
             val posiciones = try {
@@ -198,7 +206,10 @@ class MapFragment : Fragment() {
             val sinInternet = !OperacionRepository.hayInternet(ctx)
             val nuevoRumbo = calcularRumbo(posiciones)
             principal.post {
-                if (_binding == null) return@post
+                leyendo = false
+                val necesitaRefresco = refrescoPendiente
+                refrescoPendiente = false
+                if (_binding == null || !isResumed || isHidden) return@post
                 ultima = posiciones.firstOrNull()
                 rumbo = nuevoRumbo
                 if (nuevoEstado != null) estado = nuevoEstado
@@ -210,6 +221,7 @@ class MapFragment : Fragment() {
                     dibujarDestinos()
                 }
                 dibujarVehiculo()
+                if (necesitaRefresco) leer(forzarDespacho = true)
             }
         }
     }
@@ -240,7 +252,7 @@ class MapFragment : Fragment() {
         val ahora = System.currentTimeMillis()
         binding.tvPlaca.text = e.placa.ifBlank { "Sin vehículo asignado" }
         val (texto, color, fondo) = when {
-            !e.seguimientoActivo -> Triple("GPS apagado", R.color.mapa_peligro, R.color.mapa_peligro_suave)
+            !e.seguimientoActivo -> Triple(e.motivoGpsInactivo ?: "GPS inactivo", R.color.mapa_peligro, R.color.mapa_peligro_suave)
             p?.esSimulada == true -> Triple("Ubicación simulada", R.color.mapa_peligro, R.color.mapa_peligro_suave)
             p == null || ahora - p.fechaGPS > SIN_SENAL_MS -> Triple("Sin señal GPS", R.color.mapa_alerta, R.color.mapa_alerta_suave)
             e.conexion == EstadoOperativo.Conexion.SIN_INTERNET -> Triple("Sin internet", R.color.mapa_alerta, R.color.mapa_alerta_suave)
@@ -371,8 +383,9 @@ class MapFragment : Fragment() {
         val b = _binding ?: return
         val map = mapa ?: return
         val ui = map.uiSettings
-        // Encima de los botones flotantes: con letra grande "Siguiendo vehículo" ocupa casi todo el ancho
-        val abajo = (b.raizMapa.height - b.panel.top).coerceAtLeast(0) + b.controles.height + dp(14)
+        // Los botones flotantes van en columna a la derecha: el logo queda a la izquierda,
+        // justo encima del panel y alineado con el botón inferior.
+        val abajo = (b.raizMapa.height - b.panel.top).coerceAtLeast(0) + dp(10)
         ui.setLogoMargins(ui.logoMarginLeft, ui.logoMarginTop, ui.logoMarginRight, abajo)
         ui.setAttributionMargins(ui.attributionMarginLeft, ui.attributionMarginTop, ui.attributionMarginRight, abajo)
     }
@@ -780,6 +793,7 @@ class MapFragment : Fragment() {
 
     override fun onPause() {
         principal.removeCallbacks(repetir)
+        animarPulso(false)
         binding.mapView.onPause()
         super.onPause()
     }

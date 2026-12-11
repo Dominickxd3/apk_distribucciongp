@@ -1,5 +1,7 @@
 package com.grupopecuario.gpscamiones.operacion
 
+import com.grupopecuario.gpscamiones.CambiosOperativos
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -241,6 +243,7 @@ class OperacionRepository private constructor(context: Context) {
                 config.guardarAsignacionWeb(0, "", "")
             }
             Log.i(TAG, "Configuración operativa actualizada: camión=${v?.placa}, ruta=${nueva.ruta?.nombre}, geocercas=${nueva.geocercas.size}")
+            CambiosOperativos.notificar()
             true
         } catch (e: Exception) {
             registrarError("Sin conexión con la web (${e.javaClass.simpleName})")
