@@ -31,7 +31,7 @@ activada y autorizada para esta PC.
 | Inicio | Placa, fecha, conexión, despacho del día, clientes, atendidos, pendientes, carga inicial y pendiente, % de avance, próximo destino y "Ver cliente". Estados: cargando, sin vehículo, sin despacho, sin internet, envío detenido. |
 | Mi ruta | Destinos en orden, con cliente, dirección, pedidos, guías, peso y estado. |
 | Detalle de cliente | Google Maps y Waze (coordenadas o, si no hay, dirección), documentos con productos, "Registrar llegada" y "Registrar entrega". |
-| Mapa | Posición del vehículo y destinos. **No muestra geocercas ni radios.** |
+| Mapa | Ubicación actual del vehículo y destinos. **No dibuja el recorrido ni muestra geocercas o radios.** |
 | Alertas | Paradas de 10 minutos: pendientes, respondidas e historial. |
 | Perfil | Cuenta, vehículo, conexión, pendientes de envío, aviso de seguimiento corporativo y acceso a Sistemas. |
 
@@ -136,12 +136,12 @@ adb shell am start -f 0x10008000 -n com.grupopecuario.gpscamiones/.LoginActivity
 
 ## Pruebas
 
-`.\compilar.ps1 -Pruebas`: 47 pruebas unitarias, 0 fallas.
+`.\compilar.ps1 -Pruebas`: 45 pruebas unitarias, 0 fallas.
 
 - `StopDetectionEngineTest` (10): reloj simulado, alerta a los 600 s, una sola alerta, el
   hueco GPS no cuenta, oscilación, recuperación tras reinicio.
 - `CalculoDespachoTest` (6): avance, carga pendiente, próximo destino, conversión de la ruta web.
-- `FiltroRecorridoTest` (5): el vehículo quieto no dibuja la "estrella"; se conserva el recorrido real.
+
 - `LimitesServidorTest` (2): las paradas de más de 7 días no bloquean el envío.
 - Pruebas anteriores: detector de paradas, sincronización y sesión.
 

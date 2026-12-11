@@ -10,7 +10,6 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.grupopecuario.gpscamiones.GPSDatabaseHelper
 import com.grupopecuario.gpscamiones.R
-import com.grupopecuario.gpscamiones.RegistroUbicacion
 import com.grupopecuario.gpscamiones.UltimaUbicacion
 import com.grupopecuario.gpscamiones.config.ConfigManager
 import com.grupopecuario.gpscamiones.databinding.FragmentMapBinding
@@ -22,8 +21,6 @@ import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.Polygon
 import org.maplibre.android.annotations.PolygonOptions
-import org.maplibre.android.annotations.Polyline
-import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -47,7 +44,6 @@ class MapFragment : Fragment() {
     // Anotaciones en el mapa
     private var markerActual: Marker? = null
     private var circuloPrecision: Polygon? = null
-    private var lineaTrayectoria: Polyline? = null
     private val anotacionesOperacion = mutableListOf<Annotation>()
 
     // Control de seguimiento de cámara
@@ -156,7 +152,6 @@ class MapFragment : Fragment() {
             try {
                 val db = GPSDatabaseHelper.getInstance(ctx)
                 val ultima = db.obtenerUltimaUbicacion()
-                val trayectoria = db.obtenerTrayectoriaReciente(150)
 
                 activity?.runOnUiThread {
                     if (_binding == null || mapLibreMap == null) return@runOnUiThread
@@ -167,7 +162,6 @@ class MapFragment : Fragment() {
 
                         actualizarTarjetaTelemetria(ultima)
                         actualizarMarcadorYPrecision(posLatLng, ultima)
-                        actualizarTrayectoriaPolyline(trayectoria)
 
                         if (isFollowingUser) {
                             centrarEnUltimaPosicion(animar = false)
@@ -266,26 +260,6 @@ class MapFragment : Fragment() {
                     .addAll(puntosCirculo)
                     .fillColor(fillColor)
                     .strokeColor(strokeColor)
-            )
-        }
-    }
-
-    private fun actualizarTrayectoriaPolyline(trayectoria: List<RegistroUbicacion>) {
-        val map = mapLibreMap ?: return
-
-        lineaTrayectoria?.let { map.removePolyline(it) }
-
-        // Solo el dibujo se limpia del ruido GPS; SQLite y la web conservan todas las lecturas
-        val limpio = com.grupopecuario.gpscamiones.operacion.FiltroRecorrido.limpiar(trayectoria.filter { !it.esSimulada }.map {
-            com.grupopecuario.gpscamiones.operacion.FiltroRecorrido.Punto(it.latitud, it.longitud, it.precision, it.fechaGPS, it.velocidad)
-        })
-        if (limpio.size >= 2) {
-            val listaLatLng = limpio.map { LatLng(it.latitud, it.longitud) }
-            lineaTrayectoria = map.addPolyline(
-                PolylineOptions()
-                    .addAll(listaLatLng)
-                    .color(Color.rgb(21, 52, 82))
-                    .width(4.5f)
             )
         }
     }
