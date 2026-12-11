@@ -275,8 +275,12 @@ class MapFragment : Fragment() {
 
         lineaTrayectoria?.let { map.removePolyline(it) }
 
-        if (trayectoria.size >= 2) {
-            val listaLatLng = trayectoria.map { LatLng(it.latitud, it.longitud) }
+        // Solo el dibujo se limpia del ruido GPS; SQLite y la web conservan todas las lecturas
+        val limpio = com.grupopecuario.gpscamiones.operacion.FiltroRecorrido.limpiar(trayectoria.filter { !it.esSimulada }.map {
+            com.grupopecuario.gpscamiones.operacion.FiltroRecorrido.Punto(it.latitud, it.longitud, it.precision, it.fechaGPS, it.velocidad)
+        })
+        if (limpio.size >= 2) {
+            val listaLatLng = limpio.map { LatLng(it.latitud, it.longitud) }
             lineaTrayectoria = map.addPolyline(
                 PolylineOptions()
                     .addAll(listaLatLng)

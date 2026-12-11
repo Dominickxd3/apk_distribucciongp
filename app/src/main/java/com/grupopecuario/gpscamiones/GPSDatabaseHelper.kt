@@ -168,6 +168,21 @@ class GPSDatabaseHelper(context: Context) :
         return lista
     }
 
+    /**
+     * Eventos que el servidor rechazaría siempre por contrato (p. ej. una parada de más de
+     * 7 días). Quedan guardados en el celular con sincronizado = 2: no se envían, no se
+     * borran con la depuración (que solo borra sincronizado = 1) y no bloquean la cola.
+     */
+    fun marcarEventosNoEnviables(ids: List<String>) {
+        if (ids.isEmpty()) return
+        ids.chunked(100).forEach { lote ->
+            writableDatabase.execSQL(
+                "UPDATE $TABLA_EVENTOS SET sincronizado = 2 WHERE sincronizado = 0 AND id IN (${lote.joinToString(",") { "?" }})",
+                lote.toTypedArray()
+            )
+        }
+    }
+
     fun marcarEventosSincronizados(ids: List<String>) {
         if (ids.isEmpty()) return
         writableDatabase.beginTransaction()

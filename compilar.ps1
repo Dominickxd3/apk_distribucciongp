@@ -10,7 +10,10 @@ try {
     $tareas = @('assembleDebug')
     if ($Pruebas) { $tareas = @('testDebugUnitTest') + $tareas }
     Write-Host "Compilando ($($tareas -join ', '))..." -ForegroundColor Cyan
-    & .\gradlew.bat @tareas --console=plain
+    # Gradle escribe avisos en stderr: no deben detener el script (PowerShell 5.1)
+    $ErrorActionPreference = 'Continue'
+    & .\gradlew.bat @tareas --console=plain 2>&1 | ForEach-Object { "$_" }
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { throw "La compilación falló (código $LASTEXITCODE)." }
     $apk = Get-ApkDebug
     $info = Get-Item $apk

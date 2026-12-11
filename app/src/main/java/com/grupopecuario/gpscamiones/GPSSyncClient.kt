@@ -16,6 +16,16 @@ class GPSSyncClient(context: Context) {
         const val DEFAULT_SERVER_URL =
             "https://distribucionrutas.duckdns.org/api/mobile/positions/batch"
 
+        /** Máximo que acepta la web en durationSeconds (mobile-device.validation.ts). */
+        const val DURACION_MAXIMA_SERVIDOR_S = 7L * 24 * 60 * 60
+
+        /** true si la web rechazaría el evento por contrato, sin importar cuántas veces se reintente. */
+        fun excedeLimitesServidor(datosJson: String?): Boolean {
+            val valor = Regex(""""durationSeconds"\s*:\s*(-?\d+)""").find(datosJson ?: return false)
+                ?.groupValues?.get(1)?.toLongOrNull() ?: return false
+            return valor > DURACION_MAXIMA_SERVIDOR_S
+        }
+
         /** Tope de lotes por vaciado (50 posiciones c/u ≈ 6 h de recorrido sin señal). */
         private const val MAX_LOTES_POR_VACIADO = 60
 
@@ -158,8 +168,16 @@ class GPSSyncClient(context: Context) {
         val serverUrl = OperacionRepository.urlBase(config) + "/api/mobile/events/batch"
         if (!urlPermitida(serverUrl)) return 0
 
-        val pendientes = database.obtenerEventosPendientes(100)
-        if (pendientes.isEmpty()) return 0
+        val todos = database.obtenerEventosPendientes(100)
+        if (todos.isEmpty()) return 0
+        // La web rechaza todo el lote si un evento excede sus límites; esos eventos se
+        // retienen en el celular para no bloquear el envío de los demás.
+        val (noEnviables, pendientes) = todos.partition { excedeLimitesServidor(it.datosJson) }
+        if (noEnviables.isNotEmpty()) {
+            Log.w("GPSCamiones", "${noEnviables.size} eventos exceden los límites de la web; se conservan solo en el celular")
+            database.marcarEventosNoEnviables(noEnviables.map { it.id })
+        }
+        if (pendientes.isEmpty()) return noEnviables.size
 
         var procesados = 0
         for ((vehiculo, items) in pendientes.groupBy { it.providerUnitId to it.placa }) {
