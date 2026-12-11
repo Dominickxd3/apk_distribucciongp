@@ -20,6 +20,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Fotografías de evidencia de entrega (cámara del sistema) -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <!-- Funcionar sin que nadie abra la app: pedir exención de optimización de batería -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:name=".GPSCamionesApp"
         android:allowBackup="false"
@@ -50,6 +56,31 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- GP Rutas: detalle del cliente, registro de entrega y respuesta a alertas -->
+        <activity
+            android:name=".ui.gp.DestinoActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.gp.EntregaActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.gp.ResponderParadaActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Fotos de evidencia: la cámara escribe en archivos privados de la app -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.evidencias"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/evidencias_paths" />
+        </provider>
+
         <service
             android:name=".GPSLocationService"
             android:enabled="true"
@@ -67,6 +98,12 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Revisa cada ~15 min que el servicio GPS siga vivo -->
+        <receiver
+            android:name=".VigilanteGPS"
+            android:enabled="true"
+            android:exported="false" />
 
     </application>
 

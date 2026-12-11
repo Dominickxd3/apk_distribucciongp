@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Indicador claro bajo el ícono activo: el ícono petróleo queda legible -->
+    <style name="GpIndicadorNav" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">#DCE7F2</item>
+    </style>
+</resources>

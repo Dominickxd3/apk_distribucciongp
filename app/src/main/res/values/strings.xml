@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">GPSCamiones</string>
+    <string name="app_name">GP Rutas</string>
     <string name="app_subtitle">Monitoreo de Telemetría GPS</string>
 
     <!-- Navegación Inferior -->

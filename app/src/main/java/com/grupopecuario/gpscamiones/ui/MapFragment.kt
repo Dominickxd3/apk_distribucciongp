@@ -10,16 +10,17 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import com.grupopecuario.gpscamiones.GPSDatabaseHelper
 import com.grupopecuario.gpscamiones.R
-import com.grupopecuario.gpscamiones.RegistroUbicacion
 import com.grupopecuario.gpscamiones.UltimaUbicacion
 import com.grupopecuario.gpscamiones.config.ConfigManager
 import com.grupopecuario.gpscamiones.databinding.FragmentMapBinding
+import com.grupopecuario.gpscamiones.operacion.Forma
+import com.grupopecuario.gpscamiones.operacion.OperacionRepository
+import com.grupopecuario.gpscamiones.operacion.TipoGeocerca
+import org.maplibre.android.annotations.Annotation
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.Polygon
 import org.maplibre.android.annotations.PolygonOptions
-import org.maplibre.android.annotations.Polyline
-import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -43,7 +44,7 @@ class MapFragment : Fragment() {
     // Anotaciones en el mapa
     private var markerActual: Marker? = null
     private var circuloPrecision: Polygon? = null
-    private var lineaTrayectoria: Polyline? = null
+    private val anotacionesOperacion = mutableListOf<Annotation>()
 
     // Control de seguimiento de cámara
     private var isFollowingUser: Boolean = true
@@ -118,6 +119,7 @@ class MapFragment : Fragment() {
             map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
                 Log.i("GPSCamiones", "Estilo de mapa cargado exitosamente")
                 binding.cardMapOfflineWarning.visibility = View.GONE
+                dibujarGeocercasYRuta()
                 actualizarMapaConDatosSQLite()
             }
 
@@ -150,7 +152,6 @@ class MapFragment : Fragment() {
             try {
                 val db = GPSDatabaseHelper.getInstance(ctx)
                 val ultima = db.obtenerUltimaUbicacion()
-                val trayectoria = db.obtenerTrayectoriaReciente(150)
 
                 activity?.runOnUiThread {
                     if (_binding == null || mapLibreMap == null) return@runOnUiThread
@@ -161,7 +162,6 @@ class MapFragment : Fragment() {
 
                         actualizarTarjetaTelemetria(ultima)
                         actualizarMarcadorYPrecision(posLatLng, ultima)
-                        actualizarTrayectoriaPolyline(trayectoria)
 
                         if (isFollowingUser) {
                             centrarEnUltimaPosicion(animar = false)
@@ -264,20 +264,32 @@ class MapFragment : Fragment() {
         }
     }
 
-    private fun actualizarTrayectoriaPolyline(trayectoria: List<RegistroUbicacion>) {
+    /**
+     * Dibuja los destinos del despacho (clientes en orden de visita). Las geocercas,
+     * radios y validaciones geográficas NO se muestran: son de uso administrativo.
+     */
+    private fun dibujarGeocercasYRuta() {
+        val ctx = context ?: return
         val map = mapLibreMap ?: return
 
-        lineaTrayectoria?.let { map.removePolyline(it) }
+        anotacionesOperacion.forEach { map.removeAnnotation(it) }
+        anotacionesOperacion.clear()
 
-        if (trayectoria.size >= 2) {
-            val listaLatLng = trayectoria.map { LatLng(it.latitud, it.longitud) }
-            lineaTrayectoria = map.addPolyline(
-                PolylineOptions()
-                    .addAll(listaLatLng)
-                    .color(Color.rgb(21, 52, 82))
-                    .width(4.5f)
+        val despacho = (com.grupopecuario.gpscamiones.despacho.DespachoRepository.getInstance(ctx).actual()
+            as? com.grupopecuario.gpscamiones.despacho.EstadoDespacho.Disponible)?.despacho ?: return
+        val avance = com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(ctx).avance(despacho.id)
+        val estados = com.grupopecuario.gpscamiones.despacho.CalculoDespacho.estados(despacho, avance)
+        despacho.destinos.sortedBy { it.orden }.forEach { d ->
+            val lat = d.latitud ?: return@forEach
+            val lon = d.longitud ?: return@forEach
+            anotacionesOperacion += map.addMarker(
+                MarkerOptions()
+                    .position(LatLng(lat, lon))
+                    .title("${d.orden}. ${d.clienteNombre}")
+                    .snippet(estados[d.id]?.etiqueta ?: "Pendiente")
             )
         }
+        binding.tvMapTitle.text = "Vehículo ${despacho.placa} · ${despacho.destinos.size} destinos"
     }
 
     private fun calcularPuntosCirculo(centro: LatLng, radioMetros: Double, numPuntos: Int = 36): List<LatLng> {

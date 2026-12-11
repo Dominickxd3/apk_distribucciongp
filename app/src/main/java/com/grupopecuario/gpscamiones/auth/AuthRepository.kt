@@ -46,7 +46,9 @@ class AuthRepository(private val context: Context) {
      * el administrador debe configurar la URL del servidor real.
      */
     private fun loginLocal(usuario: String, clave: String): AuthResult {
+        // Las credenciales de demostración solo existen en la compilación de desarrollo
         val credencialesValidas = when {
+            !com.grupopecuario.gpscamiones.BuildConfig.DEBUG -> null
             usuario == "admin" && clave == "admin123" -> Role.ADMIN
             usuario == "supervisor" && clave == "super123" -> Role.ADMIN
             else -> null
@@ -75,18 +77,42 @@ class AuthRepository(private val context: Context) {
         return AuthResult.Success(session)
     }
 
-    private fun requestLogin(usuario: String, clave: String, urlStr: String): AuthResult {
-        val url = URL(urlStr)
-        val deviceId = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ANDROID_ID
-        ) ?: config.deviceId
+    /**
+     * Inicio de sesión con la cuenta Google corporativa (Credential Manager).
+     * El idToken de Google solo identifica a la persona: la web debe validarlo y decidir si
+     * esa cuenta está AUTORIZADA, y devolver su propio JWT. Entrar con Google no basta.
+     * Contrato propuesto en docs/API_GP_RUTAS.md (POST /api/mobile/auth/google).
+     */
+    fun loginGoogle(idToken: String, onResult: (AuthResult) -> Unit) {
+        val url = loginUrl()?.replace("/auth/login", "/auth/google")
+        if (url == null || idToken.isBlank()) {
+            onResult(AuthResult.Failure("No se pudo iniciar sesión con Google."))
+            return
+        }
+        val body = JSONObject().apply {
+            put("idToken", idToken)
+            put("deviceId", idDispositivo())
+        }.toString()
+        Thread {
+            val result = enviarLogin(url, body, esGoogle = true)
+            Handler(Looper.getMainLooper()).post { onResult(result) }
+        }.start()
+    }
 
+    private fun idDispositivo(): String =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: config.deviceId
+
+    private fun requestLogin(usuario: String, clave: String, urlStr: String): AuthResult {
         val body = JSONObject().apply {
             put("username", usuario)
             put("password", clave)
-            put("deviceId", deviceId)
+            put("deviceId", idDispositivo())
         }.toString()
+        return enviarLogin(urlStr, body, esGoogle = false)
+    }
+
+    private fun enviarLogin(urlStr: String, body: String, esGoogle: Boolean): AuthResult {
+        val url = URL(urlStr)
 
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -104,9 +130,21 @@ class AuthRepository(private val context: Context) {
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
 
             if (code !in 200..299) {
-                AuthResult.Failure(mensajeDeError(response, code))
+                AuthResult.Failure(if (esGoogle) mensajeErrorGoogle(response, code) else mensajeDeError(response, code))
             } else {
-                crearSesion(JSONObject(response))
+                crearSesion(JSONObject(response)).also { resultado ->
+                    if (resultado is AuthResult.Success) {
+                        // Con el token nuevo: registrar el celular y subir lo acumulado
+                        Thread {
+                            try {
+                                com.grupopecuario.gpscamiones.operacion.OperacionRepository.getInstance(context).refrescar()
+                                com.grupopecuario.gpscamiones.GPSSyncClient(context).vaciarPendientes()
+                            } catch (e: Exception) {
+                                android.util.Log.w("GPSCamiones", "Sincronización tras el login falló", e)
+                            }
+                        }.start()
+                    }
+                }
             }
         } catch (error: Exception) {
             AuthResult.Failure(
@@ -146,6 +184,13 @@ class AuthRepository(private val context: Context) {
         } catch (error: Exception) {
             0L
         }
+    }
+
+    private fun mensajeErrorGoogle(response: String, code: Int): String = when (code) {
+        404 -> "El acceso con Google todavía no está habilitado en el servidor. Ingrese con su usuario del ERP."
+        401, 403 -> try { JSONObject(response).optString("message") } catch (e: Exception) { "" }
+            .ifBlank { "Esta cuenta de Google no está autorizada para usar GP Rutas. Comuníquese con Sistemas." }
+        else -> mensajeDeError(response, code)
     }
 
     private fun mensajeDeError(response: String, code: Int): String {
@@ -188,9 +233,75 @@ class AuthRepository(private val context: Context) {
     companion object {
         /** Servidor corporativo de producción */
         private const val DEFAULT_BASE_URL = "https://distribucionrutas.duckdns.org"
+        private const val INTERVALO_REINTENTO_MS = 5 * 60 * 1000L
+
+        /** Renovar si ya pasó la mitad de la vigencia o si venció. Función pura para pruebas. */
+        fun necesitaRenovar(emitidoMs: Long, venceMs: Long, ahoraMs: Long): Boolean {
+            if (venceMs <= 0L) return false
+            if (ahoraMs >= venceMs) return true
+            val vigencia = venceMs - emitidoMs
+            return vigencia <= 0L || ahoraMs >= emitidoMs + vigencia / 2
+        }
     }
 
     fun logout() {
         authManager.logout()
+    }
+
+    /**
+     * Renueva el token sin contraseña cuando ya pasó la mitad de su vigencia (o
+     * venció). Así el celular sigue enviando sin que nadie abra la app. Bloqueante:
+     * llamar en hilo de fondo. Devuelve true si guardó un token nuevo.
+     */
+    fun renovarSesionSiHaceFalta(ahora: Long = System.currentTimeMillis()): Boolean {
+        val session = authManager.getCurrentSession()
+        val token = session.token
+        if (token.isNullOrBlank() || session.role == Role.INVITADO || session.isLocalSession) return false
+        if (!necesitaRenovar(session.loginTimestamp, session.expiresAtMs, ahora)) return false
+        if (com.grupopecuario.gpscamiones.DiagnosticoSync.tokenFueRechazado(context, token)) return false
+
+        val prefs = context.getSharedPreferences("gps_auth_renovacion", Context.MODE_PRIVATE)
+        if (ahora - prefs.getLong("ultimo_intento_ms", 0L) < INTERVALO_REINTENTO_MS) return false
+        prefs.edit().putLong("ultimo_intento_ms", ahora).apply()
+
+        val url = loginUrl()?.replace("/auth/login", "/auth/refresh") ?: return false
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+        return try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val texto = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code in 200..299) {
+                val json = JSONObject(texto)
+                authManager.saveSession(
+                    session.copy(
+                        token = json.getString("token"),
+                        loginTimestamp = ahora,
+                        expiresAtMs = fechaExpiracionMs(json.optString("expiresAt"))
+                    )
+                )
+                android.util.Log.i("GPSCamiones", "Sesión renovada automáticamente hasta ${json.optString("expiresAt")}")
+                true
+            } else {
+                val estado = com.grupopecuario.gpscamiones.DiagnosticoSync.clasificarHttp(code)
+                if (estado == com.grupopecuario.gpscamiones.DiagnosticoSync.Estado.SESION_RECHAZADA) {
+                    com.grupopecuario.gpscamiones.DiagnosticoSync.marcarTokenRechazado(context, token)
+                }
+                com.grupopecuario.gpscamiones.DiagnosticoSync.registrar(
+                    context, estado, "/api/mobile/auth/refresh: ${mensajeDeError(texto, code)}", code
+                )
+                false
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("GPSCamiones", "No se pudo renovar la sesión ahora: ${e.javaClass.simpleName}")
+            false
+        } finally {
+            connection.disconnect()
+        }
     }
 }

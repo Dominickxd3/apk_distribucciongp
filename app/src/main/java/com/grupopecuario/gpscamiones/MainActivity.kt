@@ -12,6 +12,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -27,6 +33,13 @@ import com.grupopecuario.gpscamiones.ui.DashboardFragment
 import com.grupopecuario.gpscamiones.ui.HistoryFragment
 import com.grupopecuario.gpscamiones.ui.LoginDialogFragment
 import com.grupopecuario.gpscamiones.ui.MapFragment
+import com.grupopecuario.gpscamiones.ui.gp.AlertasFragment
+import com.grupopecuario.gpscamiones.ui.gp.InicioFragment
+import com.grupopecuario.gpscamiones.ui.gp.MiRutaFragment
+import com.grupopecuario.gpscamiones.ui.gp.PerfilFragment
+import com.grupopecuario.gpscamiones.ui.gp.Refrescable
+import com.grupopecuario.gpscamiones.auth.AuthManager as Sesiones
+import com.grupopecuario.gpscamiones.auth.PermisosSistemas
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,11 +48,19 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var esperandoAjustesBackground = false
 
-    // Fragmentos principales
-    private val dashboardFragment by lazy { DashboardFragment() }
+    // Módulos operativos de GP Rutas
+    private val inicioFragment by lazy { InicioFragment() }
+    private val rutaFragment by lazy { MiRutaFragment() }
+    private val alertasFragment by lazy { AlertasFragment() }
+    private val perfilFragment by lazy { PerfilFragment() }
     private val mapFragment by lazy { MapFragment() }
+
+    // Sección técnica restringida a Sistemas (pantallas anteriores de GPSCamiones)
+    private val dashboardFragment by lazy { DashboardFragment() }
     private val historyFragment by lazy { HistoryFragment() }
     private val adminFragment by lazy { AdminFragment() }
+
+    private var enSistemas = false
 
     private var activeFragment: Fragment? = null
 
@@ -52,6 +73,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Contrato para permisos de ubicación en primer plano
+    private var avisoUbicacionMostrado = false
+    private var avisoBateriaMostrado = false
+    private val ajustesUbicacion = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) {
+        refrescarPantallaActiva()
+    }
+
     private val permisosGPS = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { resultados ->
@@ -153,18 +182,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun configurarNavegacion(savedInstanceState: Bundle?) {
         // Inicializar fragmentos en FragmentManager
-        if (savedInstanceState == null) {
-            supportFragmentManager.beginTransaction()
-                .add(R.id.nav_host_container, dashboardFragment, "dashboard")
-                .add(R.id.nav_host_container, mapFragment, "map").hide(mapFragment)
-                .add(R.id.nav_host_container, historyFragment, "history").hide(historyFragment)
-                .add(R.id.nav_host_container, adminFragment, "admin").hide(adminFragment)
-                .commit()
-            activeFragment = dashboardFragment
-        }
+        // Siempre se empieza en Inicio (no se recrean los fragmentos anteriores)
+        supportFragmentManager.fragments.forEach { supportFragmentManager.beginTransaction().remove(it).commitNow() }
+        supportFragmentManager.beginTransaction()
+            .add(R.id.nav_host_container, inicioFragment, "inicio")
+            .add(R.id.nav_host_container, rutaFragment, "ruta").hide(rutaFragment)
+            .add(R.id.nav_host_container, mapFragment, "map").hide(mapFragment)
+            .add(R.id.nav_host_container, alertasFragment, "alertas").hide(alertasFragment)
+            .add(R.id.nav_host_container, perfilFragment, "perfil").hide(perfilFragment)
+            .add(R.id.nav_host_container, dashboardFragment, "dashboard").hide(dashboardFragment)
+            .add(R.id.nav_host_container, historyFragment, "history").hide(historyFragment)
+            .add(R.id.nav_host_container, adminFragment, "admin").hide(adminFragment)
+            .commitNow()
+        activeFragment = inicioFragment
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    enSistemas -> salirDeSistemas()
+                    activeFragment != inicioFragment -> binding.bottomNavigation.selectedItemId = R.id.menu_inicio
+                    else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+                }
+            }
+        })
 
         binding.bottomNavigation.setOnItemSelectedListener { item ->
             when (item.itemId) {
+                R.id.menu_inicio -> { cambiarFragmento(inicioFragment); true }
+                R.id.menu_ruta -> { cambiarFragmento(rutaFragment); true }
+                R.id.menu_alertas -> { cambiarFragmento(alertasFragment); true }
+                R.id.menu_perfil -> { cambiarFragmento(perfilFragment); true }
+                R.id.menu_salir_sistemas -> { salirDeSistemas(); false }
                 R.id.menu_dashboard -> {
                     cambiarFragmento(dashboardFragment)
                     true
@@ -199,6 +247,84 @@ class MainActivity : AppCompatActivity() {
 
     fun navegarAMapa() {
         binding.bottomNavigation.selectedItemId = R.id.menu_map
+    }
+
+    fun irAAlertas() {
+        binding.bottomNavigation.selectedItemId = R.id.menu_alertas
+    }
+
+    /**
+     * Sección técnica (diagnóstico GPS, SQLite, servidor, asignación manual): solo el
+     * usuario de Sistemas (dortiz) o un administrador. El personal de distribución no entra.
+     */
+    fun entrarASistemas() {
+        val sesion = Sesiones.getInstance(this).getCurrentSession()
+        if (!PermisosSistemas.puedeAdministrar(sesion)) {
+            AlertDialog.Builder(this)
+                .setTitle("Sección restringida")
+                .setMessage("La configuración del celular solo la realiza Sistemas (dortiz) o un administrador.")
+                .setPositiveButton("Ingresar como Sistemas") { _, _ ->
+                    LoginDialogFragment.newInstance(onSuccess = {
+                        val nueva = Sesiones.getInstance(this).getCurrentSession()
+                        if (PermisosSistemas.puedeAdministrar(nueva)) entrarASistemas()
+                        else Toast.makeText(this, "Esta cuenta no tiene acceso a Sistemas", Toast.LENGTH_LONG).show()
+                    }).show(supportFragmentManager, LoginDialogFragment.TAG)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+        enSistemas = true
+        binding.bottomNavigation.menu.clear()
+        binding.bottomNavigation.inflateMenu(R.menu.menu_sistemas)
+        binding.bottomNavigation.selectedItemId = R.id.menu_dashboard
+        cambiarFragmento(dashboardFragment)
+    }
+
+    /** Cerrar sesión: solo dortiz o un administrador (el GPS sigue registrando en el celular). */
+    fun cerrarSesion() {
+        val sesion = Sesiones.getInstance(this).getCurrentSession()
+        if (!PermisosSistemas.puedeAdministrar(sesion)) {
+            AlertDialog.Builder(this)
+                .setTitle("No autorizado")
+                .setMessage("Solo Sistemas (dortiz) o un administrador puede cerrar la sesión de este celular.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cerrar sesión")
+            .setMessage("Se cerrará la sesión de ${sesion.displayName.ifBlank { sesion.username }}. " +
+                "El seguimiento GPS sigue guardando en el celular y el envío a la web se reanuda " +
+                "cuando alguien vuelva a iniciar sesión.")
+            .setPositiveButton("Cerrar sesión") { _, _ ->
+                Sesiones.getInstance(this).logout()
+                exigirSesionIniciada()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    fun salirDeSistemas() {
+        enSistemas = false
+        binding.bottomNavigation.menu.clear()
+        binding.bottomNavigation.inflateMenu(R.menu.menu_gp)
+        binding.bottomNavigation.selectedItemId = R.id.menu_perfil
+        cambiarFragmento(perfilFragment)
+    }
+
+    private fun actualizarInsigniaAlertas() {
+        if (enSistemas) return
+        Thread {
+            val n = try {
+                com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(this).contarAlertasSinResponder()
+            } catch (e: Exception) { 0 }
+            runOnUiThread {
+                if (enSistemas || isFinishing) return@runOnUiThread
+                if (n > 0) binding.bottomNavigation.getOrCreateBadge(R.id.menu_alertas).number = n
+                else binding.bottomNavigation.removeBadge(R.id.menu_alertas)
+            }
+        }.start()
     }
 
     fun abrirDialogoLogin() {
@@ -249,9 +375,40 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
+        // Sin esta excepción Samsung/Android pueden dormir o cerrar el GPS cuando
+        // nadie abre la app. Se pide una vez por apertura hasta que se conceda.
+        if (prefs.getBoolean(GPSLocationService.KEY_ENABLED, false) && !avisoBateriaMostrado &&
+            !VigilanteGPS.sinRestriccionDeBateria(this)
+        ) {
+            avisoBateriaMostrado = true
+            AlertDialog.Builder(this)
+                .setTitle("Permitir GPS sin restricción de batería")
+                .setMessage(
+                    "Para que el camión siga enviando su ubicación aunque nadie abra la app, " +
+                        "el celular debe permitir que GPSCamiones funcione sin restricción de batería.\n\n" +
+                        "En la siguiente pantalla elige \"Permitir\"."
+                )
+                .setPositiveButton("Continuar") { _, _ ->
+                    try {
+                        startActivity(
+                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                                .setData(Uri.parse("package:$packageName"))
+                        )
+                    } catch (e: Exception) {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }
+                .setNegativeButton("Ahora no", null)
+                .show()
+            return
+        }
         if (esperandoAjustesBackground) {
             esperandoAjustesBackground = false
             activarSeguimientoDirecto()
+        } else if (GPSLocationService.ubicacionActivada(this)) {
+            avisoUbicacionMostrado = false
+        } else if (prefs.getBoolean(GPSLocationService.KEY_ENABLED, false) && !avisoUbicacionMostrado) {
+            solicitarActivarUbicacion()
         }
     }
 
@@ -261,6 +418,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refrescarPantallaActiva() {
+        actualizarInsigniaAlertas()
+        (activeFragment as? Refrescable)?.refrescar()
         when (activeFragment) {
             dashboardFragment -> dashboardFragment.actualizarDatos()
             mapFragment -> mapFragment.actualizarMapaConDatosSQLite()
@@ -307,7 +466,11 @@ class MainActivity : AppCompatActivity() {
     // Flujo de inicio de seguimiento
     fun solicitarInicioSeguimiento() {
         if (tienePermisoUbicacion()) {
-            evaluarPermisoSegundoPlanoEIniciar()
+            if (GPSLocationService.isServiceRunning && !GPSLocationService.ubicacionActivada(this)) {
+                solicitarActivarUbicacion()
+            } else {
+                evaluarPermisoSegundoPlanoEIniciar()
+            }
         } else {
             permisosGPS.launch(
                 arrayOf(
@@ -347,6 +510,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun solicitarActivarUbicacion() {
+        avisoUbicacionMostrado = true
+        val solicitud = LocationSettingsRequest.Builder()
+            .addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10000L).build())
+            .build()
+        LocationServices.getSettingsClient(this).checkLocationSettings(solicitud)
+            .addOnFailureListener(this) { error ->
+                if (GPSLocationService.ubicacionActivada(this)) return@addOnFailureListener
+                if (error is ResolvableApiException) {
+                    ajustesUbicacion.launch(IntentSenderRequest.Builder(error.resolution).build())
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle(GPSLocationService.MENSAJE_UBICACION_DESACTIVADA)
+                        .setPositiveButton("Abrir ajustes") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }
+            }
+    }
+
     private fun activarSeguimientoDirecto() {
         val prefs = getSharedPreferences(GPSLocationService.PREFS, Context.MODE_PRIVATE)
         prefs.edit()
@@ -361,7 +546,9 @@ class MainActivity : AppCompatActivity() {
                 action = GPSLocationService.ACTION_START
             }
             ContextCompat.startForegroundService(this, intent)
-            Toast.makeText(this, "Servicio GPS iniciado en primer plano", Toast.LENGTH_SHORT).show()
+            if (!GPSLocationService.ubicacionActivada(this)) {
+                solicitarActivarUbicacion()
+            }
         } catch (error: Exception) {
             Log.e("GPSCamiones", "Error al iniciar Foreground Service", error)
             prefs.edit()
