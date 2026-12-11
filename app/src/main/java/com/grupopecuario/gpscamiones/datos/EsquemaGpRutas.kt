@@ -86,6 +86,8 @@ object EsquemaGpRutas {
                 observaciones TEXT,
                 firma_evidencia_id TEXT,
                 confirmada_ms INTEGER NOT NULL,
+                ultima_ubicacion_json TEXT,
+                ultima_enviada_json TEXT,
                 latitud REAL,
                 longitud REAL,
                 precision_m REAL,
@@ -125,5 +127,10 @@ object EsquemaGpRutas {
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_gp_evidencias_destino ON $EVIDENCIAS(despacho_id, destino_id)")
+    }
+
+    fun agregarUbicacionesDeEntrega(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE $ENTREGAS ADD COLUMN ultima_ubicacion_json TEXT")
+        db.execSQL("ALTER TABLE $ENTREGAS ADD COLUMN ultima_enviada_json TEXT")
     }
 }

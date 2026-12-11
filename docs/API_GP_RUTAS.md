@@ -1,8 +1,8 @@
 # Contratos API propuestos para GP Rutas
 
-Estado: **propuesta**. Ninguno de estos endpoints existe todavía en la web, salvo los marcados
-como existentes. La app guarda localmente todo lo que enviaría (SQLite, `sync_estado =
-PENDIENTE_BACKEND`) y no llama a endpoints que no existen.
+Los endpoints de operaciones, evidencia y latido siguen propuestos. Las entregas
+se guardan en SQLite y se reintentan contra `/deliveries/batch` hasta que el servidor
+confirma sus identificadores. Esa ruta debe estar desplegada en la web.
 
 Convenciones:
 
@@ -102,10 +102,19 @@ Respuesta: `{ "processedIds": ["uuid", ...] }`.
   "receiverName": "Juan Pérez", "notes": "...",
   "confirmedTimestamp": 1796965600000,
   "latitude": -12.05, "longitude": -77.05, "accuracyMeters": 5, "gpsTimestamp": 1796965598000,
-  "evidenceIds": ["uuid-foto-1", "uuid-firma"],
+  "locationStatus": "RECENT",
+  "lastKnown": { "latitude": -12.05, "longitude": -77.05, "accuracyMeters": 5,
+    "gpsTimestamp": 1796965598000, "ageSeconds": 2 },
+  "lastSent": null,
   "providerUnitId": 1084, "plate": "BLH-779", "deviceId": "a1b2c3"
 }] }
 ```
+
+`lastKnown` es la última lectura real del vehículo guardada al confirmar y
+`lastSent` es la última ya confirmada por el servidor en ese momento. Pueden
+ser nulas. Si solo hay una lectura antigua, las coordenadas principales quedan
+nulas y el estado es `LAST_KNOWN`. La respuesta es `{ "processedIds": [...] }`.
+Los archivos permanecen en el dispositivo.
 
 ## 5. Evidencias (archivos)
 

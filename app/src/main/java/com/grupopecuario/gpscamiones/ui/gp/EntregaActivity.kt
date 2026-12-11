@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import com.grupopecuario.gpscamiones.GPSSyncClient
 import com.grupopecuario.gpscamiones.R
 import com.grupopecuario.gpscamiones.datos.EvidenciaRegistrada
 import com.grupopecuario.gpscamiones.datos.RegistroOperativo
@@ -502,6 +503,7 @@ class EntregaActivity : AppCompatActivity() {
                     Toast.makeText(this, "Entrega registrada", Toast.LENGTH_SHORT).show()
                     finish()
                 }
+                runCatching { GPSSyncClient(applicationContext).vaciarPendientes() }
             } catch (e: Exception) {
                 android.util.Log.e("GPRutas", "No se pudo registrar la entrega", e)
                 runOnUiThread {

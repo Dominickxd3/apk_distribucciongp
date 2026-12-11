@@ -41,6 +41,8 @@ import com.grupopecuario.gpscamiones.ui.gp.PerfilFragment
 import com.grupopecuario.gpscamiones.ui.gp.Refrescable
 import com.grupopecuario.gpscamiones.auth.AuthManager as Sesiones
 import com.grupopecuario.gpscamiones.auth.PermisosSistemas
+import com.grupopecuario.gpscamiones.config.ConfigManager
+import com.grupopecuario.gpscamiones.operacion.OperacionRepository
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,6 +50,8 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var esperandoAjustesBackground = false
+    private var intentoActualizacionMs = -900_000L
+    private var versionAvisada = 0
 
     // Módulos operativos de GP Rutas
     private val inicioFragment by lazy { InicioFragment() }
@@ -408,7 +412,38 @@ class MainActivity : AppCompatActivity() {
             avisoUbicacionMostrado = false
         } else if (prefs.getBoolean(GPSLocationService.KEY_ENABLED, false) && !avisoUbicacionMostrado) {
             solicitarActivarUbicacion()
+        } else {
+            revisarActualizacion()
         }
+    }
+
+    private fun revisarActualizacion() {
+        if (BuildConfig.DEBUG || !Sesiones.getInstance(this).getCurrentSession().isAuthenticated ||
+            !OperacionRepository.hayInternet(this)) return
+        val ahora = android.os.SystemClock.elapsedRealtime()
+        if (ahora - intentoActualizacionMs < 900_000L) return
+        intentoActualizacionMs = ahora
+        val base = OperacionRepository.urlBase(ConfigManager.getInstance(this))
+        Thread {
+            val version = ActualizacionApp.buscar(base) ?: return@Thread
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                    || version.codigo <= versionAvisada) return@runOnUiThread
+                versionAvisada = version.codigo
+                GpDialogo.Builder(this)
+                    .setTitle("Actualización disponible")
+                    .setMessage("La versión ${version.nombre} de RUTAS GP está disponible.")
+                    .setNegativeButton("Más tarde", null)
+                    .setPositiveButton("Descargar") { _, _ ->
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, version.descarga))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            Toast.makeText(this, "No se encontró un navegador para descargar la actualización.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .show()
+            }
+        }.start()
     }
 
     override fun onStop() {

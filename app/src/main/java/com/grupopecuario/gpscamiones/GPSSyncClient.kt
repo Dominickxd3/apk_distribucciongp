@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.grupopecuario.gpscamiones.auth.AuthManager
 import com.grupopecuario.gpscamiones.config.ConfigManager
+import com.grupopecuario.gpscamiones.datos.RegistroOperativo
 import com.grupopecuario.gpscamiones.operacion.OperacionRepository
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,11 +84,30 @@ class GPSSyncClient(context: Context) {
                 total += subidos
                 if (subidos == 0) break
             }
+            for (lote in 0 until MAX_LOTES_POR_VACIADO) {
+                val subidas = sincronizarEntregas()
+                total += subidas
+                if (subidas == 0) break
+            }
         } finally {
             vaciando.set(false)
         }
         if (total > 0) Log.i("GPSCamiones", "Sincronización: $total registros confirmados por la web")
         return total
+    }
+
+    private fun sincronizarEntregas(): Int {
+        val registro = RegistroOperativo.getInstance(appContext)
+        val pendientes = registro.entregasPendientes(50)
+        if (pendientes.isEmpty()) return 0
+        val cred = credenciales() ?: return 0
+        val url = OperacionRepository.urlBase(config) + "/api/mobile/deliveries/batch"
+        if (!urlPermitida(url)) return 0
+        val body = JSONObject().put("deliveries", JSONArray(pendientes))
+        val ids = pendientes.map { it.getString("id") }.toSet()
+        val confirmados = enviar(url, cred, body)?.distinct()?.filter { it in ids }.orEmpty()
+        registro.confirmarEntregas(confirmados)
+        return confirmados.size
     }
 
     /** Sube un lote de posiciones. Devuelve cuántas confirmó la web (0 = nada más que hacer). */

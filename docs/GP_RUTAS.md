@@ -97,7 +97,8 @@ envían** a nombre del camión actual. Quedan guardadas y se cuentan en el diagn
 | GPS, envío de posiciones, eventos STOP_START/STOP_END y geocercas | Real. Funciona con la web actual. |
 | Vehículo y ruta asignados (`/api/mobile/device/config`) | Real. Cada parada de la ruta web se muestra como un destino. |
 | Pedidos, guías, productos, pesos y direcciones de clientes | **Depende de la web.** El endpoint de despacho aún no existe; hoy se muestra "La web aún no envía pedidos ni guías". |
-| Alerta de 10 minutos, motivos, llegada, entrega y evidencias | Real en el celular. Se guardan en SQLite con `sync_estado = PENDIENTE_BACKEND`. **No se envían** hasta que la web publique los endpoints (ver `API_GP_RUTAS.md`). |
+| Entregas | Se guardan en SQLite con la ubicación disponible y se reintentan cuando vuelve la conexión. Se marcan confirmadas cuando la web devuelve su identificador. |
+| Motivos, llegada, eventos de operación y archivos de evidencia | Se conservan en el celular mientras los endpoints correspondientes sigan pendientes (ver `API_GP_RUTAS.md`). |
 | Datos de demostración (5 clientes ficticios) | Solo en la versión debug y solo si Sistemas los activa en Perfil. La versión release no los incluye. |
 | Inicio con Google (Credential Manager + JWT) | **Implementado en la app, falta configurarlo.** Necesita el ID de cliente de Google y el endpoint `POST /api/mobile/auth/google` en la web (ver abajo). Sin ellos, la app lo explica y se ingresa con el usuario del ERP. |
 | Usuarios de demostración `admin`/`supervisor` | Solo en debug. Rechazados en release. |

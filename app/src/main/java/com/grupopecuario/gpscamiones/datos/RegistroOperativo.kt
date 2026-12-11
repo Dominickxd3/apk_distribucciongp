@@ -144,7 +144,11 @@ class RegistroOperativo private constructor(context: Context) {
 
     fun posicionDisponible(ahoraMs: Long = System.currentTimeMillis()): PosicionDisponible? {
         val u = helper.obtenerUltimaUbicacion() ?: return null
-        val antiguedad = ((ahoraMs - u.fechaRegistro) / 1000).coerceAtLeast(0)
+        return convertirPosicion(u, ahoraMs)
+    }
+
+    private fun convertirPosicion(u: com.grupopecuario.gpscamiones.UltimaUbicacion, ahoraMs: Long): PosicionDisponible {
+        val antiguedad = ((ahoraMs - u.fechaGPS) / 1000).coerceAtLeast(0)
         return PosicionDisponible(
             latitud = u.latitud,
             longitud = u.longitud,
@@ -155,6 +159,14 @@ class RegistroOperativo private constructor(context: Context) {
                 antiguedad <= PosicionDisponible.MAXIMA_ANTIGUEDAD_S &&
                 u.precision <= PosicionDisponible.MAXIMA_PRECISION_M
         )
+    }
+
+    private fun PosicionDisponible.referencia() = JSONObject().apply {
+        put("latitude", latitud)
+        put("longitude", longitud)
+        put("accuracyMeters", precisionMetros)
+        put("gpsTimestamp", fechaGpsMs)
+        put("ageSeconds", antiguedadSegundos)
     }
 
     /** Coordenadas solo si son recientes; si no, se deja constancia en los datos. */
@@ -432,7 +444,10 @@ class RegistroOperativo private constructor(context: Context) {
         val ctx = contexto()
         val id = UUID.randomUUID().toString()
         val ahora = System.currentTimeMillis()
-        val pos = posicionDisponible(ahora)
+        val pos = helper.obtenerUltimaUbicacionParaEntrega(ctx.providerUnitId, ahora, soloEnviada = false)
+            ?.let { convertirPosicion(it, ahora) }
+        val enviada = helper.obtenerUltimaUbicacionParaEntrega(ctx.providerUnitId, ahora, soloEnviada = true)
+            ?.let { convertirPosicion(it, ahora) }
         val datos = JSONObject()
         val v = ContentValues().apply {
             put("id", id)
@@ -444,6 +459,8 @@ class RegistroOperativo private constructor(context: Context) {
             put("observaciones", observaciones?.trim())
             put("firma_evidencia_id", firmaEvidenciaId)
             put("confirmada_ms", ahora)
+            put("ultima_ubicacion_json", pos?.referencia()?.toString())
+            put("ultima_enviada_json", enviada?.referencia()?.toString())
             put("provider_unit_id", ctx.providerUnitId)
             put("placa", ctx.placa)
             put("device_id", ctx.deviceId)
@@ -452,7 +469,7 @@ class RegistroOperativo private constructor(context: Context) {
         val tx = db
         tx.beginTransaction()
         try {
-            tx.insert(ENTREGAS, null, v)
+            tx.insertOrThrow(ENTREGAS, null, v)
             // Las evidencias capturadas para este destino quedan vinculadas a esta entrega
             tx.execSQL(
                 "UPDATE $EVIDENCIAS SET entrega_id = ? WHERE despacho_id = ? AND destino_id = ? AND entrega_id IS NULL",
@@ -476,6 +493,51 @@ class RegistroOperativo private constructor(context: Context) {
     }
 
     // ------------------------------------------------------------------ util
+
+    fun entregasPendientes(limite: Int): List<JSONObject> {
+        val campos = arrayOf(
+            "id" to "id", "despacho_id" to "dispatchId", "destino_id" to "destinationId",
+            "cliente_id" to "clientId", "resultado" to "result", "receptor" to "receiverName",
+            "observaciones" to "notes", "confirmada_ms" to "confirmedTimestamp",
+            "latitud" to "latitude", "longitud" to "longitude", "precision_m" to "accuracyMeters",
+            "fecha_gps_ms" to "gpsTimestamp", "provider_unit_id" to "providerUnitId",
+            "placa" to "plate", "device_id" to "deviceId",
+            "ultima_ubicacion_json" to "lastKnown", "ultima_enviada_json" to "lastSent"
+        )
+        return db.query(ENTREGAS, campos.map { it.first }.toTypedArray(), "sync_estado <> ?",
+            arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO), null, null, "confirmada_ms ASC, id ASC", limite.toString()
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(JSONObject().apply {
+                        for (index in campos.indices) {
+                            val campo = campos[index]
+                            val valor: Any = when (cursor.getType(index)) {
+                                android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
+                                android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
+                                android.database.Cursor.FIELD_TYPE_STRING ->
+                                    if (campo.first.endsWith("_json")) JSONObject(cursor.getString(index)) else cursor.getString(index)
+                                else -> JSONObject.NULL
+                            }
+                            put(campo.second, valor)
+                        }
+                        put("locationStatus", when {
+                            !isNull("gpsTimestamp") -> "RECENT"
+                            !isNull("lastKnown") -> "LAST_KNOWN"
+                            else -> "NO_POSITION"
+                        })
+                    })
+                }
+            }
+        }
+    }
+
+    fun confirmarEntregas(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val valores = ContentValues().apply { put("sync_estado", EsquemaGpRutas.SYNC_CONFIRMADO) }
+        val marcadores = ids.joinToString(",") { "?" }
+        db.update(ENTREGAS, valores, "id IN ($marcadores)", ids.toTypedArray())
+    }
 
     private fun contar(sql: String, args: Array<String>?): Int =
         db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }

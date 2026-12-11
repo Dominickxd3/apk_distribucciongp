@@ -14,7 +14,7 @@ class GPSDatabaseHelper(context: Context) :
         context.applicationContext,
         "gps_camiones.db",
         null,
-        4
+        5
     ) {
 
     companion object {
@@ -95,6 +95,8 @@ class GPSDatabaseHelper(context: Context) :
         if (oldVersion < 4) {
             // GP Rutas: solo tablas nuevas; no se toca ningún dato existente
             com.grupopecuario.gpscamiones.datos.EsquemaGpRutas.crear(db)
+        } else if (oldVersion < 5) {
+            com.grupopecuario.gpscamiones.datos.EsquemaGpRutas.agregarUbicacionesDeEntrega(db)
         }
     }
 
@@ -407,7 +409,17 @@ class GPSDatabaseHelper(context: Context) :
         }
     }
 
-    fun obtenerUltimaUbicacion(): UltimaUbicacion? {
+    fun obtenerUltimaUbicacion(): UltimaUbicacion? = leerUltimaUbicacion("", null)
+
+    fun obtenerUltimaUbicacionParaEntrega(
+        providerUnitId: Int, hastaMs: Long, soloEnviada: Boolean
+    ): UltimaUbicacion? = leerUltimaUbicacion(
+        "WHERE es_simulada = 0 AND COALESCE(provider_unit_id, 0) = ? AND fecha_gps_utc <= ?" +
+            if (soloEnviada) " AND sincronizado = 1" else "",
+        arrayOf(providerUnitId.toString(), hastaMs.toString())
+    )
+
+    private fun leerUltimaUbicacion(filtro: String, args: Array<String>?): UltimaUbicacion? {
         readableDatabase.rawQuery(
             """
             SELECT
@@ -420,10 +432,11 @@ class GPSDatabaseHelper(context: Context) :
                 es_simulada,
                 sincronizado
             FROM $TABLA
+            $filtro
             ORDER BY fecha_gps_utc DESC, rowid DESC
             LIMIT 1
             """.trimIndent(),
-            null
+            args
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
 
