@@ -87,7 +87,7 @@ data class EstadoOperativo(
                 alertasSinResponder = registro.contarAlertasSinResponder(),
                 usuario = sesion.displayName.ifBlank { sesion.username },
                 correo = sesion.email,
-                rol = sesion.role.displayName
+                rol = if (com.grupopecuario.gpscamiones.auth.PermisosSistemas.esUsuarioSistemas(sesion.username)) "Sistemas" else sesion.role.displayName
             )
         }
     }

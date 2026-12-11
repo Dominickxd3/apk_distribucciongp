@@ -39,6 +39,7 @@ import com.grupopecuario.gpscamiones.ui.gp.MiRutaFragment
 import com.grupopecuario.gpscamiones.ui.gp.PerfilFragment
 import com.grupopecuario.gpscamiones.ui.gp.Refrescable
 import com.grupopecuario.gpscamiones.auth.AuthManager as Sesiones
+import com.grupopecuario.gpscamiones.auth.PermisosSistemas
 
 class MainActivity : AppCompatActivity() {
 
@@ -253,20 +254,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Sección técnica (diagnóstico GPS, SQLite, servidor, asignación manual): solo
-     * supervisores o administradores. El personal de distribución no la necesita.
+     * Sección técnica (diagnóstico GPS, SQLite, servidor, asignación manual): solo el
+     * usuario de Sistemas (dortiz) o un administrador. El personal de distribución no entra.
      */
     fun entrarASistemas() {
         val sesion = Sesiones.getInstance(this).getCurrentSession()
-        if (!sesion.isAuthenticated || !sesion.role.canControlTracking()) {
+        if (!PermisosSistemas.puedeAdministrar(sesion)) {
             AlertDialog.Builder(this)
                 .setTitle("Sección restringida")
-                .setMessage("Esta sección es solo para el personal de Sistemas. Ingrese con una cuenta de supervisor o administrador.")
-                .setPositiveButton("Ingresar") { _, _ ->
+                .setMessage("La configuración del celular solo la realiza Sistemas (dortiz) o un administrador.")
+                .setPositiveButton("Ingresar como Sistemas") { _, _ ->
                     LoginDialogFragment.newInstance(onSuccess = {
                         val nueva = Sesiones.getInstance(this).getCurrentSession()
-                        if (nueva.role.canControlTracking()) entrarASistemas()
-                        else Toast.makeText(this, "La cuenta no tiene acceso a Sistemas", Toast.LENGTH_LONG).show()
+                        if (PermisosSistemas.puedeAdministrar(nueva)) entrarASistemas()
+                        else Toast.makeText(this, "Esta cuenta no tiene acceso a Sistemas", Toast.LENGTH_LONG).show()
                     }).show(supportFragmentManager, LoginDialogFragment.TAG)
                 }
                 .setNegativeButton("Cancelar", null)
@@ -278,6 +279,30 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNavigation.inflateMenu(R.menu.menu_sistemas)
         binding.bottomNavigation.selectedItemId = R.id.menu_dashboard
         cambiarFragmento(dashboardFragment)
+    }
+
+    /** Cerrar sesión: solo dortiz o un administrador (el GPS sigue registrando en el celular). */
+    fun cerrarSesion() {
+        val sesion = Sesiones.getInstance(this).getCurrentSession()
+        if (!PermisosSistemas.puedeAdministrar(sesion)) {
+            AlertDialog.Builder(this)
+                .setTitle("No autorizado")
+                .setMessage("Solo Sistemas (dortiz) o un administrador puede cerrar la sesión de este celular.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Cerrar sesión")
+            .setMessage("Se cerrará la sesión de ${sesion.displayName.ifBlank { sesion.username }}. " +
+                "El seguimiento GPS sigue guardando en el celular y el envío a la web se reanuda " +
+                "cuando alguien vuelva a iniciar sesión.")
+            .setPositiveButton("Cerrar sesión") { _, _ ->
+                Sesiones.getInstance(this).logout()
+                exigirSesionIniciada()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     fun salirDeSistemas() {

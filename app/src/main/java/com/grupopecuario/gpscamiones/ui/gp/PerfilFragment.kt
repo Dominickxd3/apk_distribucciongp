@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,14 +39,16 @@ class PerfilFragment : PantallaGp<PerfilFragment.Datos>() {
     override fun cargar(context: Context): Datos {
         val config = ConfigManager.getInstance(context)
         val despachos = DespachoRepository.getInstance(context)
-        val rol = AuthManager.getInstance(context).getCurrentSession().role
+        val autorizado = com.grupopecuario.gpscamiones.auth.PermisosSistemas.puedeAdministrar(
+            AuthManager.getInstance(context).getCurrentSession()
+        )
         return Datos(
             operativo = EstadoOperativo.cargar(context),
             dispositivo = config.androidId,
             modelo = config.modeloHardware,
-            demoDisponible = despachos.demostracionDisponible && rol.canControlTracking(),
+            demoDisponible = despachos.demostracionDisponible && autorizado,
             demoActiva = despachos.usarDemostracion,
-            puedeSistemas = rol.canControlTracking()
+            puedeSistemas = autorizado
         )
     }
 
@@ -102,6 +106,15 @@ class PerfilFragment : PantallaGp<PerfilFragment.Datos>() {
                     }
                 }
                 BotonSecundario("Sección técnica (Sistemas)") { (activity as? MainActivity)?.entrarASistemas() }
+                if (datos.puedeSistemas) {
+                    // Solo dortiz o un administrador: el personal de distribución no ve este botón
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { (activity as? MainActivity)?.cerrarSesion() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, GpColores.Rojo)
+                    ) { Text("Cerrar sesión", color = GpColores.Rojo, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
         }
     }

@@ -115,7 +115,7 @@ class DashboardFragment : Fragment() {
             val session = AuthManager.getInstance(requireContext()).getCurrentSession()
             if (!session.isAuthenticated) {
                 act?.exigirSesionIniciada()
-            } else if (session.role.canControlTracking()) {
+            } else if (com.grupopecuario.gpscamiones.auth.PermisosSistemas.puedeAdministrar(session)) {
                 act?.confirmarYDetenerSeguimiento()
             } else {
                 // Si es un conductor o usuario sin permisos, solicitar autenticación de supervisor
