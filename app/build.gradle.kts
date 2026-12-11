@@ -41,7 +41,6 @@ android {
             // La firma de distribución se aplica desde el asistente de Android Studio.
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
