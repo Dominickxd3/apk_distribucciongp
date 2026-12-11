@@ -99,16 +99,50 @@ envían** a nombre del camión actual. Quedan guardadas y se cuentan en el diagn
 | Pedidos, guías, productos, pesos y direcciones de clientes | **Depende de la web.** El endpoint de despacho aún no existe; hoy se muestra "La web aún no envía pedidos ni guías". |
 | Alerta de 10 minutos, motivos, llegada, entrega y evidencias | Real en el celular. Se guardan en SQLite con `sync_estado = PENDIENTE_BACKEND`. **No se envían** hasta que la web publique los endpoints (ver `API_GP_RUTAS.md`). |
 | Datos de demostración (5 clientes ficticios) | Solo en la versión debug y solo si Sistemas los activa en Perfil. La versión release no los incluye. |
-| Inicio con Google (Credential Manager + JWT) | **Preparado, no activo.** Requiere el endpoint de canje de token de la web. |
+| Inicio con Google (Credential Manager + JWT) | **Implementado en la app, falta configurarlo.** Necesita el ID de cliente de Google y el endpoint `POST /api/mobile/auth/google` en la web (ver abajo). Sin ellos, la app lo explica y se ingresa con el usuario del ERP. |
 | Usuarios de demostración `admin`/`supervisor` | Solo en debug. Rechazados en release. |
+
+## Inicio de sesión
+
+Pantalla `LoginActivity` (Compose):
+
+- **Usuario del ERP:** funciona hoy contra `/api/mobile/auth/login`.
+- **Continuar con Google:** usa Credential Manager.
+  - La app obtiene un idToken de Google y lo envía a `POST /api/mobile/auth/google`.
+  - La web valida el idToken y comprueba que el correo esté autorizado. Si lo está, devuelve su propio JWT, igual que el login del ERP.
+  - El idToken no se guarda.
+  - La sesión (JWT) se guarda cifrada con EncryptedSharedPreferences.
+- **Botón de Google:** en release solo aparece si está configurado el ID de cliente; en debug aparece siempre y explica si falta.
+- **Credenciales de demostración** (`admin`/`supervisor`): solo existen en la versión debug.
+
+Para activar Google:
+
+1. En Google Cloud Console, crear un **ID de cliente OAuth de tipo "Aplicación web"**. Su ID es el que usa la app.
+2. Crear un **ID de cliente OAuth de tipo "Android"** con:
+   - paquete `com.grupopecuario.gpscamiones`;
+   - SHA-1 de la firma de desarrollo de esta PC: `44:16:12:49:38:DF:22:11:B6:9A:2D:57:40:0C:A5:8F:41:04:C4:C7`.
+
+   Para la versión release, registrar también el SHA-1 de la clave de publicación.
+3. En `local.properties`, que no se sube a git, agregar
+   `GOOGLE_WEB_CLIENT_ID=xxxxx.apps.googleusercontent.com` y recompilar.
+4. En la web, implementar `POST /api/mobile/auth/google` (contrato en `API_GP_RUTAS.md`), validando el
+   idToken contra el mismo ID de cliente web.
+
+Vista previa del diseño en un celular que ya tiene sesión, solo en debug y sin cerrar la sesión:
+
+```powershell
+adb shell am start -f 0x10008000 -n com.grupopecuario.gpscamiones/.LoginActivity --ez vista_previa true
+```
 
 ## Pruebas
 
-`.\compilar.ps1 -Pruebas`: 40 pruebas unitarias, 0 fallas.
+`.\compilar.ps1 -Pruebas`: 47 pruebas unitarias, 0 fallas.
 
 - `StopDetectionEngineTest` (10): reloj simulado, alerta a los 600 s, una sola alerta, el
   hueco GPS no cuenta, oscilación, recuperación tras reinicio.
 - `CalculoDespachoTest` (6): avance, carga pendiente, próximo destino, conversión de la ruta web.
+- `FiltroRecorridoTest` (5): el vehículo quieto no dibuja la "estrella"; se conserva el recorrido real.
+- `LimitesServidorTest` (2): las paradas de más de 7 días no bloquean el envío.
 - Pruebas anteriores: detector de paradas, sincronización y sesión.
 
 Pendiente de probar en un celular físico: pantalla bloqueada durante 10+ minutos, uso

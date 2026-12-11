@@ -77,18 +77,42 @@ class AuthRepository(private val context: Context) {
         return AuthResult.Success(session)
     }
 
-    private fun requestLogin(usuario: String, clave: String, urlStr: String): AuthResult {
-        val url = URL(urlStr)
-        val deviceId = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ANDROID_ID
-        ) ?: config.deviceId
+    /**
+     * Inicio de sesión con la cuenta Google corporativa (Credential Manager).
+     * El idToken de Google solo identifica a la persona: la web debe validarlo y decidir si
+     * esa cuenta está AUTORIZADA, y devolver su propio JWT. Entrar con Google no basta.
+     * Contrato propuesto en docs/API_GP_RUTAS.md (POST /api/mobile/auth/google).
+     */
+    fun loginGoogle(idToken: String, onResult: (AuthResult) -> Unit) {
+        val url = loginUrl()?.replace("/auth/login", "/auth/google")
+        if (url == null || idToken.isBlank()) {
+            onResult(AuthResult.Failure("No se pudo iniciar sesión con Google."))
+            return
+        }
+        val body = JSONObject().apply {
+            put("idToken", idToken)
+            put("deviceId", idDispositivo())
+        }.toString()
+        Thread {
+            val result = enviarLogin(url, body, esGoogle = true)
+            Handler(Looper.getMainLooper()).post { onResult(result) }
+        }.start()
+    }
 
+    private fun idDispositivo(): String =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: config.deviceId
+
+    private fun requestLogin(usuario: String, clave: String, urlStr: String): AuthResult {
         val body = JSONObject().apply {
             put("username", usuario)
             put("password", clave)
-            put("deviceId", deviceId)
+            put("deviceId", idDispositivo())
         }.toString()
+        return enviarLogin(urlStr, body, esGoogle = false)
+    }
+
+    private fun enviarLogin(urlStr: String, body: String, esGoogle: Boolean): AuthResult {
+        val url = URL(urlStr)
 
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -106,7 +130,7 @@ class AuthRepository(private val context: Context) {
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
 
             if (code !in 200..299) {
-                AuthResult.Failure(mensajeDeError(response, code))
+                AuthResult.Failure(if (esGoogle) mensajeErrorGoogle(response, code) else mensajeDeError(response, code))
             } else {
                 crearSesion(JSONObject(response)).also { resultado ->
                     if (resultado is AuthResult.Success) {
@@ -160,6 +184,13 @@ class AuthRepository(private val context: Context) {
         } catch (error: Exception) {
             0L
         }
+    }
+
+    private fun mensajeErrorGoogle(response: String, code: Int): String = when (code) {
+        404 -> "El acceso con Google todavía no está habilitado en el servidor. Ingrese con su usuario del ERP."
+        401, 403 -> try { JSONObject(response).optString("message") } catch (e: Exception) { "" }
+            .ifBlank { "Esta cuenta de Google no está autorizada para usar GP Rutas. Comuníquese con Sistemas." }
+        else -> mensajeDeError(response, code)
     }
 
     private fun mensajeDeError(response: String, code: Int): String {
