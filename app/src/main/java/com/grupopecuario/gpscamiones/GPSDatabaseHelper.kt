@@ -14,12 +14,19 @@ class GPSDatabaseHelper(context: Context) :
         context.applicationContext,
         "gps_camiones.db",
         null,
-        3
+        4
     ) {
 
     companion object {
         private const val TABLA = "ubicaciones"
         private const val TABLA_EVENTOS = "eventos"
+
+        /**
+         * Solo se envían posiciones que guardaron su camión al registrarse. Las antiguas
+         * (antes de la versión 3) o tomadas sin camión asignado quedan como históricas
+         * pendientes de revisión: nunca se atribuyen al camión actual.
+         */
+        private const val SINCRONIZABLE = "sincronizado = 0 AND provider_unit_id IS NOT NULL AND provider_unit_id > 0 AND placa IS NOT NULL AND placa <> ''"
         // Solo se borra lo que la web ya confirmó; se conserva 3 días como respaldo.
         // Lo no enviado nunca se borra, aunque pasen días sin señal.
         private const val RETENCION_DIAS = 3L
@@ -66,6 +73,7 @@ class GPSDatabaseHelper(context: Context) :
         )
         crearIndices(db)
         crearTablaEventos(db)
+        com.grupopecuario.gpscamiones.datos.EsquemaGpRutas.crear(db)
     }
 
     // No eliminar ni modificar registros existentes
@@ -83,6 +91,10 @@ class GPSDatabaseHelper(context: Context) :
             db.execSQL("ALTER TABLE $TABLA ADD COLUMN placa TEXT")
             db.execSQL("ALTER TABLE $TABLA ADD COLUMN sin_conexion INTEGER NOT NULL DEFAULT 0")
             crearTablaEventos(db)
+        }
+        if (oldVersion < 4) {
+            // GP Rutas: solo tablas nuevas; no se toca ningún dato existente
+            com.grupopecuario.gpscamiones.datos.EsquemaGpRutas.crear(db)
         }
     }
 
@@ -283,7 +295,7 @@ class GPSDatabaseHelper(context: Context) :
             """
             SELECT COUNT(*)
             FROM $TABLA
-            WHERE sincronizado = 0
+            WHERE $SINCRONIZABLE
             """.trimIndent(),
             null
         ).use { cursor ->
@@ -292,12 +304,19 @@ class GPSDatabaseHelper(context: Context) :
         }
     }
 
+    /** Posiciones sin camión conocido: se conservan, no se envían (ver [SINCRONIZABLE]). */
+    fun contarHistoricasSinAsignacion(): Int {
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM $TABLA WHERE sincronizado = 0 AND NOT ($SINCRONIZABLE)", null
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
     fun obtenerPendientesSincronizacion(limite: Int = 50): List<RegistroUbicacion> {
         val lista = mutableListOf<RegistroUbicacion>()
         readableDatabase.query(
             TABLA,
             arrayOf("id", "latitud", "longitud", "precision_m", "fecha_gps_utc", "fecha_registro_utc", "velocidad_m_s", "es_simulada", "sincronizado", "provider_unit_id", "placa", "sin_conexion"),
-            "sincronizado = 0",
+            SINCRONIZABLE,
             null,
             null,
             null,

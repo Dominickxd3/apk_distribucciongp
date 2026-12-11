@@ -286,44 +286,32 @@ class MapFragment : Fragment() {
         }
     }
 
-    /** Dibuja las geocercas de la web y las paradas de la ruta asignada. */
+    /**
+     * Dibuja los destinos del despacho (clientes en orden de visita). Las geocercas,
+     * radios y validaciones geográficas NO se muestran: son de uso administrativo.
+     */
     private fun dibujarGeocercasYRuta() {
         val ctx = context ?: return
         val map = mapLibreMap ?: return
-        val operacion = OperacionRepository.getInstance(ctx)
-        val cfg = operacion.actual()
-        val visitadas = operacion.paradasVisitadas()
 
         anotacionesOperacion.forEach { map.removeAnnotation(it) }
         anotacionesOperacion.clear()
 
-        for (g in cfg.geocercasEfectivas) {
-            val (relleno, borde) = when {
-                g.paradaRutaId != null && g.paradaRutaId in visitadas ->
-                    Color.argb(40, 22, 163, 74) to Color.argb(160, 22, 163, 74)
-                g.tipo == TipoGeocerca.BASE -> Color.argb(40, 37, 99, 235) to Color.argb(160, 37, 99, 235)
-                g.tipo == TipoGeocerca.RESTRINGIDA -> Color.argb(40, 220, 38, 38) to Color.argb(160, 220, 38, 38)
-                g.esPuntoDeEntrega -> Color.argb(40, 217, 119, 6) to Color.argb(160, 217, 119, 6)
-                else -> Color.argb(30, 100, 116, 139) to Color.argb(140, 100, 116, 139)
-            }
-            val puntos = when (val f = g.forma) {
-                is Forma.Circulo -> calcularPuntosCirculo(LatLng(f.latitud, f.longitud), f.radioMetros)
-                is Forma.Poligono -> f.vertices.map { LatLng(it.first, it.second) }
-            }
-            anotacionesOperacion += map.addPolygon(
-                PolygonOptions().addAll(puntos).fillColor(relleno).strokeColor(borde)
-            )
-        }
-
-        cfg.ruta?.paradas?.forEach { p ->
+        val despacho = (com.grupopecuario.gpscamiones.despacho.DespachoRepository.getInstance(ctx).actual()
+            as? com.grupopecuario.gpscamiones.despacho.EstadoDespacho.Disponible)?.despacho ?: return
+        val avance = com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(ctx).avance(despacho.id)
+        val estados = com.grupopecuario.gpscamiones.despacho.CalculoDespacho.estados(despacho, avance)
+        despacho.destinos.sortedBy { it.orden }.forEach { d ->
+            val lat = d.latitud ?: return@forEach
+            val lon = d.longitud ?: return@forEach
             anotacionesOperacion += map.addMarker(
                 MarkerOptions()
-                    .position(LatLng(p.latitud, p.longitud))
-                    .title("${p.orden}. ${p.nombre}")
-                    .snippet(if (p.id in visitadas) "Visitada (posible entrega, sin confirmar)" else "Pendiente")
+                    .position(LatLng(lat, lon))
+                    .title("${d.orden}. ${d.clienteNombre}")
+                    .snippet(estados[d.id]?.etiqueta ?: "Pendiente")
             )
         }
-        cfg.ruta?.let { binding.tvMapTitle.text = "Camión: ${ConfigManager.getInstance(ctx).nombreDispositivo} · ${it.nombre}" }
+        binding.tvMapTitle.text = "Vehículo ${despacho.placa} · ${despacho.destinos.size} destinos"
     }
 
     private fun calcularPuntosCirculo(centro: LatLng, radioMetros: Double, numPuntos: Int = 36): List<LatLng> {

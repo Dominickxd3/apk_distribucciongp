@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sección técnica restringida a Sistemas: diagnóstico GPS, SQLite y configuración -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/menu_dashboard" android:icon="@drawable/ic_dashboard" android:title="Diagnóstico" />
+    <item android:id="@+id/menu_map" android:icon="@drawable/ic_map" android:title="Mapa" />
+    <item android:id="@+id/menu_history" android:icon="@drawable/ic_history" android:title="Historial GPS" />
+    <item android:id="@+id/menu_admin" android:icon="@drawable/ic_more" android:title="Configuración" />
+    <item android:id="@+id/menu_salir_sistemas" android:icon="@drawable/ic_back" android:title="Salir" />
+</menu>

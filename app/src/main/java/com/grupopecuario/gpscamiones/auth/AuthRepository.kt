@@ -46,7 +46,9 @@ class AuthRepository(private val context: Context) {
      * el administrador debe configurar la URL del servidor real.
      */
     private fun loginLocal(usuario: String, clave: String): AuthResult {
+        // Las credenciales de demostración solo existen en la compilación de desarrollo
         val credencialesValidas = when {
+            !com.grupopecuario.gpscamiones.BuildConfig.DEBUG -> null
             usuario == "admin" && clave == "admin123" -> Role.ADMIN
             usuario == "supervisor" && clave == "super123" -> Role.ADMIN
             else -> null

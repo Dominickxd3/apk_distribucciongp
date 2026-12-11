@@ -92,13 +92,9 @@ class GPSSyncClient(context: Context) {
         val pending = database.obtenerPendientesSincronizacion(50)
         if (pending.isEmpty()) return 0
 
-        // Se envía un lote por camión: las posiciones viejas conservan el camión
-        // que tenía el celular cuando se registraron.
-        val actualId = config.providerUnitId
-        val actualPlaca = config.nombreDispositivo.trim().uppercase()
-        val grupos = pending.groupBy {
-            (it.providerUnitId ?: actualId) to (it.placa ?: actualPlaca)
-        }
+        // Un lote por camión: cada posición conserva el camión que tenía el celular al
+        // registrarse. Las que no lo tienen no llegan aquí (ver contarHistoricasSinAsignacion).
+        val grupos = pending.groupBy { (it.providerUnitId ?: 0) to (it.placa ?: "") }
 
         var procesados = 0
         for ((vehiculo, items) in grupos) {

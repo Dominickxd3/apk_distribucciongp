@@ -33,6 +33,12 @@ import com.grupopecuario.gpscamiones.ui.DashboardFragment
 import com.grupopecuario.gpscamiones.ui.HistoryFragment
 import com.grupopecuario.gpscamiones.ui.LoginDialogFragment
 import com.grupopecuario.gpscamiones.ui.MapFragment
+import com.grupopecuario.gpscamiones.ui.gp.AlertasFragment
+import com.grupopecuario.gpscamiones.ui.gp.InicioFragment
+import com.grupopecuario.gpscamiones.ui.gp.MiRutaFragment
+import com.grupopecuario.gpscamiones.ui.gp.PerfilFragment
+import com.grupopecuario.gpscamiones.ui.gp.Refrescable
+import com.grupopecuario.gpscamiones.auth.AuthManager as Sesiones
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,11 +47,19 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var esperandoAjustesBackground = false
 
-    // Fragmentos principales
-    private val dashboardFragment by lazy { DashboardFragment() }
+    // Módulos operativos de GP Rutas
+    private val inicioFragment by lazy { InicioFragment() }
+    private val rutaFragment by lazy { MiRutaFragment() }
+    private val alertasFragment by lazy { AlertasFragment() }
+    private val perfilFragment by lazy { PerfilFragment() }
     private val mapFragment by lazy { MapFragment() }
+
+    // Sección técnica restringida a Sistemas (pantallas anteriores de GPSCamiones)
+    private val dashboardFragment by lazy { DashboardFragment() }
     private val historyFragment by lazy { HistoryFragment() }
     private val adminFragment by lazy { AdminFragment() }
+
+    private var enSistemas = false
 
     private var activeFragment: Fragment? = null
 
@@ -167,18 +181,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun configurarNavegacion(savedInstanceState: Bundle?) {
         // Inicializar fragmentos en FragmentManager
-        if (savedInstanceState == null) {
-            supportFragmentManager.beginTransaction()
-                .add(R.id.nav_host_container, dashboardFragment, "dashboard")
-                .add(R.id.nav_host_container, mapFragment, "map").hide(mapFragment)
-                .add(R.id.nav_host_container, historyFragment, "history").hide(historyFragment)
-                .add(R.id.nav_host_container, adminFragment, "admin").hide(adminFragment)
-                .commit()
-            activeFragment = dashboardFragment
-        }
+        // Siempre se empieza en Inicio (no se recrean los fragmentos anteriores)
+        supportFragmentManager.fragments.forEach { supportFragmentManager.beginTransaction().remove(it).commitNow() }
+        supportFragmentManager.beginTransaction()
+            .add(R.id.nav_host_container, inicioFragment, "inicio")
+            .add(R.id.nav_host_container, rutaFragment, "ruta").hide(rutaFragment)
+            .add(R.id.nav_host_container, mapFragment, "map").hide(mapFragment)
+            .add(R.id.nav_host_container, alertasFragment, "alertas").hide(alertasFragment)
+            .add(R.id.nav_host_container, perfilFragment, "perfil").hide(perfilFragment)
+            .add(R.id.nav_host_container, dashboardFragment, "dashboard").hide(dashboardFragment)
+            .add(R.id.nav_host_container, historyFragment, "history").hide(historyFragment)
+            .add(R.id.nav_host_container, adminFragment, "admin").hide(adminFragment)
+            .commitNow()
+        activeFragment = inicioFragment
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    enSistemas -> salirDeSistemas()
+                    activeFragment != inicioFragment -> binding.bottomNavigation.selectedItemId = R.id.menu_inicio
+                    else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+                }
+            }
+        })
 
         binding.bottomNavigation.setOnItemSelectedListener { item ->
             when (item.itemId) {
+                R.id.menu_inicio -> { cambiarFragmento(inicioFragment); true }
+                R.id.menu_ruta -> { cambiarFragmento(rutaFragment); true }
+                R.id.menu_alertas -> { cambiarFragmento(alertasFragment); true }
+                R.id.menu_perfil -> { cambiarFragmento(perfilFragment); true }
+                R.id.menu_salir_sistemas -> { salirDeSistemas(); false }
                 R.id.menu_dashboard -> {
                     cambiarFragmento(dashboardFragment)
                     true
@@ -213,6 +246,60 @@ class MainActivity : AppCompatActivity() {
 
     fun navegarAMapa() {
         binding.bottomNavigation.selectedItemId = R.id.menu_map
+    }
+
+    fun irAAlertas() {
+        binding.bottomNavigation.selectedItemId = R.id.menu_alertas
+    }
+
+    /**
+     * Sección técnica (diagnóstico GPS, SQLite, servidor, asignación manual): solo
+     * supervisores o administradores. El personal de distribución no la necesita.
+     */
+    fun entrarASistemas() {
+        val sesion = Sesiones.getInstance(this).getCurrentSession()
+        if (!sesion.isAuthenticated || !sesion.role.canControlTracking()) {
+            AlertDialog.Builder(this)
+                .setTitle("Sección restringida")
+                .setMessage("Esta sección es solo para el personal de Sistemas. Ingrese con una cuenta de supervisor o administrador.")
+                .setPositiveButton("Ingresar") { _, _ ->
+                    LoginDialogFragment.newInstance(onSuccess = {
+                        val nueva = Sesiones.getInstance(this).getCurrentSession()
+                        if (nueva.role.canControlTracking()) entrarASistemas()
+                        else Toast.makeText(this, "La cuenta no tiene acceso a Sistemas", Toast.LENGTH_LONG).show()
+                    }).show(supportFragmentManager, LoginDialogFragment.TAG)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+        enSistemas = true
+        binding.bottomNavigation.menu.clear()
+        binding.bottomNavigation.inflateMenu(R.menu.menu_sistemas)
+        binding.bottomNavigation.selectedItemId = R.id.menu_dashboard
+        cambiarFragmento(dashboardFragment)
+    }
+
+    fun salirDeSistemas() {
+        enSistemas = false
+        binding.bottomNavigation.menu.clear()
+        binding.bottomNavigation.inflateMenu(R.menu.menu_gp)
+        binding.bottomNavigation.selectedItemId = R.id.menu_perfil
+        cambiarFragmento(perfilFragment)
+    }
+
+    private fun actualizarInsigniaAlertas() {
+        if (enSistemas) return
+        Thread {
+            val n = try {
+                com.grupopecuario.gpscamiones.datos.RegistroOperativo.getInstance(this).contarAlertasSinResponder()
+            } catch (e: Exception) { 0 }
+            runOnUiThread {
+                if (enSistemas || isFinishing) return@runOnUiThread
+                if (n > 0) binding.bottomNavigation.getOrCreateBadge(R.id.menu_alertas).number = n
+                else binding.bottomNavigation.removeBadge(R.id.menu_alertas)
+            }
+        }.start()
     }
 
     fun abrirDialogoLogin() {
@@ -306,6 +393,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refrescarPantallaActiva() {
+        actualizarInsigniaAlertas()
+        (activeFragment as? Refrescable)?.refrescar()
         when (activeFragment) {
             dashboardFragment -> dashboardFragment.actualizarDatos()
             mapFragment -> mapFragment.actualizarMapaConDatosSQLite()
