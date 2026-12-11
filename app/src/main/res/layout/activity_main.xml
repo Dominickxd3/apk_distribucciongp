@@ -26,6 +26,7 @@
         android:background="@color/bg_surface"
         android:elevation="8dp"
         app:elevation="8dp"
+        app:itemActiveIndicatorStyle="@style/GpIndicadorNav"
         app:itemIconTint="@color/bottom_nav_colors"
         app:itemTextColor="@color/bottom_nav_colors"
         app:labelVisibilityMode="labeled"

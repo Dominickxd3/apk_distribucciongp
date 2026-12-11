@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -203,5 +204,63 @@ fun MensajeEstado(titulo: String, detalle: String, @DrawableRes icono: Int, acci
         Text(titulo, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = GpColores.Texto)
         Text(detalle, fontSize = 14.sp, color = GpColores.TextoSecundario)
         if (accion != null) BotonPrincipal(accion.first, alPulsar = accion.second)
+    }
+}
+
+/** Estado de conexión en la cabecera: punto de color y texto corto. */
+@Composable
+fun ChipConexion(conexion: EstadoOperativo.Conexion) {
+    val punto = when (conexion) {
+        EstadoOperativo.Conexion.CONECTADO -> Color(0xFF4ADE80)
+        EstadoOperativo.Conexion.SIN_INTERNET -> Color(0xFFFBBF24)
+        EstadoOperativo.Conexion.ENVIO_DETENIDO -> Color(0xFFF87171)
+    }
+    Row(
+        Modifier.padding(top = 6.dp).background(Color.White.copy(alpha = .12f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(9.dp).background(punto, RoundedCornerShape(50)))
+        Spacer(Modifier.width(8.dp))
+        Text(conexion.texto, fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Cifra destacada dentro de un bloque de color suave. */
+@Composable
+fun BloqueCifra(etiqueta: String, valor: String, modifier: Modifier = Modifier, color: Color = GpColores.Petroleo, fondo: Color = GpColores.Contenedor) {
+    Column(
+        modifier.background(fondo, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(valor, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+        Text(etiqueta, fontSize = 13.sp, color = GpColores.TextoSecundario, maxLines = 1)
+    }
+}
+
+/** Barra de avance simple (sin el punto final de Material 3, más clara en pantallas pequeñas). */
+@Composable
+fun BarraAvance(fraccion: Float, modifier: Modifier = Modifier, color: Color = GpColores.Verde, pista: Color = GpColores.NeutroFondo) {
+    Box(modifier.fillMaxWidth().height(10.dp).background(pista, RoundedCornerShape(50))) {
+        if (fraccion > 0f) {
+            Box(Modifier.fillMaxWidth(fraccion.coerceIn(0f, 1f)).height(10.dp).background(color, RoundedCornerShape(50)))
+        }
+    }
+}
+
+/** Número de orden del cliente en un círculo. */
+@Composable
+fun NumeroOrden(orden: Int, color: Color = GpColores.Petroleo, fondo: Color = GpColores.Contenedor) {
+    Box(Modifier.size(40.dp).background(fondo, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+        Text("%02d".format(orden), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+/** Texto con ícono pequeño a la izquierda (dirección, pedidos, peso). */
+@Composable
+fun LineaIcono(@DrawableRes icono: Int, texto: String, color: Color = GpColores.TextoSecundario) {
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(painterResource(icono), null, tint = GpColores.PetroleoClaro, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(texto, fontSize = 14.sp, color = color)
     }
 }

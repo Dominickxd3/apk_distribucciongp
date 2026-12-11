@@ -7,11 +7,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,33 +113,45 @@ class DestinoActivity : AppCompatActivity() {
         Column(Modifier.fillMaxSize().background(GpColores.Fondo)) {
             Encabezado(antetitulo = "Destino %02d".format(d.destino.orden), titulo = "Detalle del cliente", alVolver = { finish() })
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Tarjeta {
-                    Text(d.destino.clienteNombre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_place), null, tint = GpColores.PetroleoClaro, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(d.destino.direccion ?: "Dirección no registrada: use la ubicación del destino",
-                            fontSize = 14.sp, color = GpColores.TextoSecundario)
-                    }
-                    EtiquetaEstadoDestino(d.estado)
-                    d.llegadaMs?.let {
-                        Text("Llegada registrada · ${Formato.hora(it)}", fontSize = 14.sp, color = GpColores.Verde, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.Top) {
+                        NumeroOrden(d.destino.orden)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(d.destino.clienteNombre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            LineaIcono(R.drawable.ic_place, d.destino.direccion ?: "Dirección no registrada: use la ubicación del destino")
+                            if (d.destino.pesoKg > 0) LineaIcono(R.drawable.ic_truck, "Carga para este cliente: ${Formato.kg(d.destino.pesoKg)}", GpColores.Texto)
+                            EtiquetaEstadoDestino(d.estado)
+                            d.llegadaMs?.let {
+                                Text("Llegada registrada a las ${Formato.hora(it)}", fontSize = 14.sp, color = GpColores.Verde, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
                 val navegable = d.destino.tieneCoordenadas || d.destino.direccion != null
-                BotonSecundario("Abrir Google Maps", icono = R.drawable.ic_navigation, habilitado = navegable) { navegar(d, "GOOGLE_MAPS") }
-                BotonSecundario("Abrir Waze", icono = R.drawable.ic_navigation, habilitado = navegable) { navegar(d, "WAZE") }
+                Text("CÓMO LLEGAR", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GpColores.TextoSecundario,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BotonNavegacion("Google Maps", Modifier.weight(1f), navegable, principal = true) { navegar(d, "GOOGLE_MAPS") }
+                    BotonNavegacion("Waze", Modifier.weight(1f), navegable, principal = false) { navegar(d, "WAZE") }
+                }
                 Documentos(d.destino)
-                when {
-                    d.estado.atendido -> Tarjeta {
-                        EtiquetaEstadoDestino(d.estado)
-                        Text("La entrega de este cliente ya fue registrada.", fontSize = 14.sp)
+            }
+            // Acción principal siempre visible, sin necesidad de desplazarse
+            Surface(color = GpColores.Superficie, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    when {
+                        d.estado.atendido -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            EtiquetaEstadoDestino(d.estado)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Entrega ya registrada", fontSize = 14.sp, color = GpColores.TextoSecundario)
+                        }
+                        d.llegadaMs == null -> BotonPrincipal("Registrar llegada") { confirmarLlegada = true }
+                        else -> BotonPrincipal("Registrar entrega") { EntregaActivity.abrir(this@DestinoActivity, d.destino.id) }
                     }
-                    d.llegadaMs == null -> BotonPrincipal("Registrar llegada") { confirmarLlegada = true }
-                    else -> BotonPrincipal("Registrar entrega") { EntregaActivity.abrir(this@DestinoActivity, d.destino.id) }
                 }
             }
         }
@@ -148,27 +169,68 @@ class DestinoActivity : AppCompatActivity() {
     }
 
     @Composable
+    private fun BotonNavegacion(texto: String, modifier: Modifier, habilitado: Boolean, principal: Boolean, alPulsar: () -> Unit) {
+        val forma = RoundedCornerShape(12.dp)
+        val contenido: @Composable RowScope.() -> Unit = {
+            Icon(painterResource(R.drawable.ic_navigation), null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(texto, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        if (principal) {
+            Button(onClick = alPulsar, enabled = habilitado, shape = forma,
+                modifier = modifier.heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = GpColores.PetroleoClaro), content = contenido)
+        } else {
+            OutlinedButton(onClick = alPulsar, enabled = habilitado, shape = forma,
+                modifier = modifier.heightIn(min = 52.dp),
+                border = BorderStroke(1.5.dp, GpColores.PetroleoClaro),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = GpColores.PetroleoClaro), content = contenido)
+        }
+    }
+
+    @Composable
     private fun Documentos(destino: Destino) {
         Tarjeta {
-            Text("Documentos asignados", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Documentos", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (destino.pedidos.isEmpty() && destino.guias.isEmpty()) {
                 Text("La web aún no envía pedidos ni guías para este cliente.", fontSize = 14.sp, color = GpColores.TextoSecundario)
             }
-            destino.guias.forEach { g -> Text("Guía ${g.numero} · ${Formato.kg(g.pesoKg)}", fontSize = 15.sp) }
-            destino.pedidos.forEach { p ->
-                var abierto by remember(p.id) { mutableStateOf(false) }
-                HorizontalDivider(color = GpColores.Borde)
+            destino.guias.forEach { g ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { abierto = !abierto }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().background(GpColores.NeutroFondo, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Pedido ${p.numero} · ${Formato.kg(p.pesoKg)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Icon(painterResource(if (abierto) R.drawable.ic_expand_less else R.drawable.ic_expand_more), "Ver productos",
-                        tint = GpColores.TextoSecundario)
+                    Column(Modifier.weight(1f)) {
+                        Text("Guía de remisión", fontSize = 12.sp, color = GpColores.TextoSecundario)
+                        Text(g.numero, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(Formato.kg(g.pesoKg), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
-                if (abierto) p.productos.forEach { pr ->
-                    Text("• ${pr.nombre} — ${pr.cantidad.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }} ${pr.unidad}",
-                        fontSize = 14.sp, color = GpColores.TextoSecundario)
+            }
+            destino.pedidos.forEach { p ->
+                var abierto by remember(p.id) { mutableStateOf(destino.pedidos.size == 1) }
+                Column(Modifier.fillMaxWidth().border(1.dp, GpColores.Borde, RoundedCornerShape(10.dp))) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { abierto = !abierto }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Pedido ${p.numero}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${p.productos.size} ${if (p.productos.size == 1) "producto" else "productos"} · ${Formato.kg(p.pesoKg)}",
+                                fontSize = 13.sp, color = GpColores.TextoSecundario)
+                        }
+                        Icon(painterResource(if (abierto) R.drawable.ic_expand_less else R.drawable.ic_expand_more), "Ver productos",
+                            tint = GpColores.TextoSecundario)
+                    }
+                    if (abierto) p.productos.forEach { pr ->
+                        HorizontalDivider(color = GpColores.Borde)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(pr.nombre, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Text("${pr.cantidad.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }} ${pr.unidad}",
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }

@@ -49,8 +49,8 @@ data class EstadoOperativo(
 ) {
     enum class Conexion(val texto: String) {
         CONECTADO("Conectado"),
-        SIN_INTERNET("Sin conexión · los registros se guardan en el celular"),
-        ENVIO_DETENIDO("Conectado · envío pendiente de revisión por Sistemas")
+        SIN_INTERNET("Sin internet · se guarda en el celular"),
+        ENVIO_DETENIDO("Envío detenido · avise a Sistemas")
     }
 
     companion object {
@@ -73,7 +73,7 @@ data class EstadoOperativo(
                 .getBoolean(GPSLocationService.KEY_ENABLED, false)
             val sesion = AuthManager.getInstance(ctx).getCurrentSession()
             val placa = (despacho as? EstadoDespacho.Disponible)?.despacho?.placa
-                ?: config.placaAsignadaWeb.ifBlank { config.nombreDispositivo.trim().uppercase() }
+                ?: config.placaAsignadaWeb.takeIf { config.asignadoDesdeWeb }.orEmpty()
             return EstadoOperativo(
                 placa = placa,
                 asignadoDesdeWeb = config.asignadoDesdeWeb,
