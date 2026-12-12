@@ -167,7 +167,12 @@ class AuthRepository(private val context: Context) {
             username = username,
             email = user.optString("email"),
             displayName = fullName,
-            role = if (user.optBoolean("isAdmin")) Role.ADMIN else Role.CONDUCTOR,
+            // Las cuentas de Google traen el rol elegido al aprobarlas en la web.
+            role = when {
+                user.optBoolean("isAdmin") -> Role.ADMIN
+                user.optString("role").trim().equals("supervisor", ignoreCase = true) -> Role.SUPERVISOR
+                else -> Role.CONDUCTOR
+            },
             token = json.getString("token"),
             loginTimestamp = System.currentTimeMillis(),
             isLocalSession = false,
