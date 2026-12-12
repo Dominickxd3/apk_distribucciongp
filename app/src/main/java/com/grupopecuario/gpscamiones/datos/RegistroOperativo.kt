@@ -235,9 +235,15 @@ class RegistroOperativo private constructor(context: Context) {
         return id
     }
 
-    fun contarPendientesDeEnvio(): Int =
-        contar("SELECT COUNT(*) FROM $COLA WHERE sync_estado <> ?", arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO)) +
-            contar("SELECT COUNT(*) FROM $EVIDENCIAS WHERE sync_estado <> ?", arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO))
+    /**
+     * Registros que esperan conexión para enviarse. No cuenta los PENDIENTE_BACKEND:
+     * esos no esperan internet sino una ruta que la web aún no publica (se conservan igual).
+     */
+    fun contarPendientesDeEnvio(): Int {
+        val excluir = arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO, EsquemaGpRutas.SYNC_PENDIENTE_BACKEND)
+        return contar("SELECT COUNT(*) FROM $COLA WHERE sync_estado NOT IN (?, ?)", excluir) +
+            contar("SELECT COUNT(*) FROM $EVIDENCIAS WHERE sync_estado NOT IN (?, ?)", excluir)
+    }
 
     // ------------------------------------------------------------------ Paradas y alertas
 

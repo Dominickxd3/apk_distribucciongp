@@ -83,7 +83,13 @@ object Formato {
         val min = segundos / 60
         return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
     }
-    fun cronometro(segundos: Long): String = "%02d:%02d".format(segundos / 60, segundos % 60)
+    /** mm:ss, o h:mm:ss desde la primera hora (una parada larga no muestra "705:46"). */
+    fun cronometro(segundos: Long): String {
+        val h = segundos / 3600
+        val m = (segundos % 3600) / 60
+        val s = segundos % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    }
     /** "ahora", "hace 12 s", "hace 3 min"... */
     fun hace(ms: Long): String {
         val seg = ((System.currentTimeMillis() - ms) / 1000).coerceAtLeast(0)

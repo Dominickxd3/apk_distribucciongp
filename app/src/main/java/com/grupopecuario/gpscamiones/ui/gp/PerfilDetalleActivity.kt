@@ -126,7 +126,7 @@ class PerfilDetalleActivity : AppCompatActivity() {
                         GpKeyValue("Nombre", o.usuario.ifBlank { "—" })
                         if (o.correo.isNotBlank()) GpKeyValue("Usuario", o.correo)
                         GpKeyValue("Rol", o.rol.ifBlank { "—" })
-                        GpKeyValue("Tipo", "Cuenta corporativa")
+                        GpKeyValue("Tipo", o.tipoCuenta)
                     }
                 }
             }

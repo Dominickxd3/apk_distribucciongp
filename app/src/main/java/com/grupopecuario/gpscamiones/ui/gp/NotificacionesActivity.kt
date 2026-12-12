@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,7 +70,7 @@ class NotificacionesActivity : AppCompatActivity() {
 
     @Composable
     private fun Pantalla() {
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo)) {
+        Column(Modifier.fillMaxSize().background(GpColores.Fondo).statusBarsPadding().navigationBarsPadding()) {
             Encabezado(titulo = "Notificaciones", alVolver = { finish() })
             val lista = items.value ?: return@Column
             if (lista.isEmpty()) {

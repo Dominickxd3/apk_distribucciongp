@@ -47,6 +47,8 @@ data class EstadoOperativo(
     val alertasSinResponder: Int,
     val usuario: String,
     val correo: String,
+    /** "Cuenta de Google" o "Usuario del ERP" (las sesiones de Google usan el correo como usuario). */
+    val tipoCuenta: String,
     val rol: String,
     val notificacionesSinLeer: Int = 0,
     val ultimoEnvioMs: Long = 0L
@@ -95,7 +97,8 @@ data class EstadoOperativo(
                 resumen = resumen,
                 pendientesEnvio = registro.contarPendientesDeEnvio(),
                 alertasSinResponder = registro.contarAlertasSinResponder(),
-                usuario = sesion.displayName.ifBlank { sesion.username },
+                usuario = nombreLegible(sesion.displayName.ifBlank { sesion.username }),
+                tipoCuenta = if (sesion.username.contains('@')) "Cuenta de Google" else "Usuario del ERP",
                 correo = sesion.email,
                 rol = if (com.grupopecuario.gpscamiones.auth.PermisosSistemas.esUsuarioSistemas(sesion.username)) "Sistemas" else sesion.role.displayName,
                 notificacionesSinLeer = com.grupopecuario.gpscamiones.notificaciones.Notificaciones.sinLeer(ctx),
@@ -104,6 +107,13 @@ data class EstadoOperativo(
         }
     }
 }
+
+/** "Dominick ortiz castillo" -> "Dominick Ortiz Castillo": solo sube la inicial de palabras en minúscula. */
+private fun nombreLegible(nombre: String): String =
+    if (nombre.contains('@')) nombre
+    else nombre.split(' ').joinToString(" ") { p ->
+        if (p.none { it.isUpperCase() }) p.replaceFirstChar { it.titlecase() } else p
+    }
 
 /** Pantalla que MainActivity refresca periódicamente mientras está visible. */
 interface Refrescable {

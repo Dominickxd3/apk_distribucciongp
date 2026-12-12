@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -110,7 +112,7 @@ class DestinoActivity : AppCompatActivity() {
     @Composable
     private fun Pantalla(d: Datos) {
         var confirmarLlegada by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo)) {
+        Column(Modifier.fillMaxSize().background(GpColores.Fondo).statusBarsPadding().navigationBarsPadding()) {
             Encabezado(antetitulo = "Destino %02d".format(d.destino.orden), titulo = "Detalle del cliente", alVolver = { finish() })
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp),

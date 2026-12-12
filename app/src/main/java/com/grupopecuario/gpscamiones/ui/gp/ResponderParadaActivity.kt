@@ -8,6 +8,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
@@ -95,13 +97,18 @@ class ResponderParadaActivity : AppCompatActivity() {
         LaunchedEffect(p.stopId) { while (true) { delay(1000); ahora = System.currentTimeMillis() } }
         val yaRespondida = p.estado == EstadoRespuesta.RESPONDIDA
 
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo)) {
+        Column(Modifier.fillMaxSize().background(GpColores.Fondo).statusBarsPadding().navigationBarsPadding()) {
             Encabezado(antetitulo = "GP Rutas · Notificación operativa", titulo = "Parada prolongada detectada")
             Column(
                 Modifier.imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(StopAlertManager.MENSAJE, fontSize = 16.sp)
+                Text(
+                    if (p.finMs == null)
+                        "El vehículo permanece detenido desde hace ${Formato.duracion(p.duracionSegundos(ahora))}. Por favor, indique el motivo."
+                    else "El vehículo estuvo detenido ${Formato.duracion(p.duracionSegundos(ahora))}. Por favor, indique el motivo.",
+                    fontSize = 16.sp
+                )
                 Tarjeta {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (p.finMs == null) "Tiempo detenido" else "Duración de la parada",

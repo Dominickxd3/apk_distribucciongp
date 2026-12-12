@@ -91,7 +91,7 @@ class PerfilFragment : PantallaGp<PerfilFragment.Datos>() {
                         Column(Modifier.weight(1f).padding(start = GpSpace.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(nombreCorto(o.usuario), style = GpType.subheading, color = GpColor.Foreground,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Cuenta corporativa", style = GpType.caption, color = GpColor.MutedForeground)
+                            Text(o.tipoCuenta, style = GpType.caption, color = GpColor.MutedForeground)
                             if (o.rol.isNotBlank()) GpBadge(o.rol, GpBadgeVariant.Secondary, modifier = Modifier.padding(top = 2.dp))
                         }
                     }

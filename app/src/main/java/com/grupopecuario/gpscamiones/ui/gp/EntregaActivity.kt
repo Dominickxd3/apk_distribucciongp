@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -209,7 +210,7 @@ class EntregaActivity : AppCompatActivity() {
         }
         val fotos = evidencias.filter { it.tipo != TipoEvidencia.FIRMA }
 
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo).imePadding()) {
+        Column(Modifier.fillMaxSize().background(GpColores.Fondo).statusBarsPadding().navigationBarsPadding().imePadding()) {
             Encabezado(
                 antetitulo = "Registrar entrega · " + (guia?.let { "Guía $it" } ?: "Destino %02d".format(dest.orden)),
                 titulo = dest.clienteNombre,
