@@ -44,21 +44,64 @@ import java.util.concurrent.Executors
  */
 class PerfilDetalleActivity : AppCompatActivity() {
 
-    private data class Datos(val operativo: EstadoOperativo, val dispositivo: String, val modelo: String)
+    private data class Datos(val operativo: EstadoOperativo, val dispositivo: String, val info: InfoDispositivo?)
 
     private val datos = mutableStateOf<Datos?>(null)
+    private val ultimaVersion = mutableStateOf<String?>(null)
+    private val io = Executors.newSingleThreadExecutor()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var seccion = CUENTA
+
+    /** En "Información del dispositivo" los datos (batería, señal, GPS) se refrescan cada 5 s. */
+    private val refresco = object : Runnable {
+        override fun run() {
+            cargar()
+            handler.postDelayed(this, 5_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
         @Suppress("DEPRECATION")
         window.statusBarColor = ContextCompat.getColor(this, R.color.ds_surface)
-        val seccion = intent.getStringExtra(EXTRA_SECCION) ?: CUENTA
+        seccion = intent.getStringExtra(EXTRA_SECCION) ?: CUENTA
         setContentView(ComposeView(this).apply { setContent { GpTheme { Pantalla(seccion) } } })
+        cargar()
+        if (seccion == DISPOSITIVO) {
+            val ctx = applicationContext
+            io.execute {
+                val base = com.grupopecuario.gpscamiones.operacion.OperacionRepository.urlBase(ConfigManager.getInstance(ctx))
+                val version = try {
+                    com.grupopecuario.gpscamiones.ActualizacionApp.publicada(base)?.nombre
+                } catch (_: Exception) { null }
+                runOnUiThread { ultimaVersion.value = version ?: "No disponible" }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (seccion == DISPOSITIVO) handler.postDelayed(refresco, 5_000)
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(refresco)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private fun cargar() {
         val ctx = applicationContext
-        Executors.newSingleThreadExecutor().execute {
+        if (io.isShutdown) return
+        io.execute {
             val config = ConfigManager.getInstance(ctx)
-            val cargados = Datos(EstadoOperativo.cargar(ctx), config.androidId, config.modeloHardware)
+            val info = if (seccion == DISPOSITIVO) InfoDispositivo.leer(ctx) else null
+            val cargados = Datos(EstadoOperativo.cargar(ctx), config.androidId, info)
             runOnUiThread { datos.value = cargados }
         }
     }
@@ -86,19 +129,7 @@ class PerfilDetalleActivity : AppCompatActivity() {
                         GpKeyValue("Asignación", if (o.asignadoDesdeWeb) "Desde la web" else "Manual en el celular")
                         GpKeyValue("Seguimiento GPS", if (o.seguimientoActivo) "Activo" else "Inactivo")
                     }
-                    DISPOSITIVO -> {
-                        Grupo("Dispositivo") {
-                            GpKeyValue("Modelo", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim())
-                            GpKeyValue("Android", Build.VERSION.RELEASE)
-                            GpKeyValue("Identificador", d.dispositivo)
-                            GpKeyValue("Versión de la app", BuildConfig.VERSION_NAME)
-                        }
-                        Grupo("Conexión") {
-                            GpKeyValue("Estado", o.conexion.texto)
-                            GpKeyValue("Pendientes de envío", "${o.pendientesEnvio}")
-                            GpKeyValue("Último envío", if (o.ultimoEnvioMs > 0) Formato.hace(o.ultimoEnvioMs) else "Sin envíos")
-                        }
-                    }
+                    DISPOSITIVO -> d.info?.let { SeccionDispositivo(o, it, d.dispositivo, ultimaVersion.value) }
                     PRIVACIDAD -> {
                         GpCard {
                             GpIconBox(R.drawable.lucide_shield_check, size = 36.dp)

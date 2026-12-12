@@ -8,7 +8,12 @@ import java.net.URL
 
 internal data class ActualizacionApp(val codigo: Int, val nombre: String, val descarga: Uri) {
     companion object {
-        fun buscar(base: String): ActualizacionApp? {
+        /** Actualización más nueva que la instalada, o null si no hay. */
+        fun buscar(base: String): ActualizacionApp? =
+            publicada(base)?.takeIf { it.codigo > BuildConfig.VERSION_CODE }
+
+        /** Última versión publicada en el servidor (aunque sea la instalada), o null si no se pudo leer. */
+        fun publicada(base: String): ActualizacionApp? {
             val url = Uri.parse(base)
             if (url.scheme != "https" || url.host.isNullOrBlank() || url.userInfo != null) return null
             val carpeta = url.buildUpon().appendPath("rutas-gp-updates")
@@ -33,7 +38,7 @@ internal data class ActualizacionApp(val codigo: Int, val nombre: String, val de
                     JSONObject(String(buf, 0, leidos))
                 }
                 val codigo = json.optInt("versionCode")
-                if (codigo <= BuildConfig.VERSION_CODE) return null
+                if (codigo <= 0) return null
                 val nombre = json.optString("versionName").trim().take(32).ifBlank { codigo.toString() }
                 val descarga = url.buildUpon().appendPath("rutas-gp-updates")
                     .appendPath("RUTAS-GP-$codigo.apk").build()
