@@ -169,6 +169,18 @@ class OperacionRepository private constructor(context: Context) {
         return cfg
     }
 
+    /**
+     * IMEI, IMEI 2 y número de serie que Sistemas registró en la web para este
+     * celular (Android no deja que la app los lea). null = sin registrar.
+     */
+    fun identidadRegistrada(): Triple<String?, String?, String?> = try {
+        val id = JSONObject(prefs.getString(KEY_JSON, null) ?: "{}").optJSONObject("identity")
+        fun texto(campo: String) = id?.optString(campo)?.takeIf { it.isNotBlank() && it != "null" }
+        Triple(texto("imei"), texto("imei2"), texto("serialNumber"))
+    } catch (e: Exception) {
+        Triple(null, null, null)
+    }
+
     val ultimoError: String
         get() = prefs.getString(KEY_ULTIMO_ERROR, "") ?: ""
 

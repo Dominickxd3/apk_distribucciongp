@@ -60,7 +60,11 @@ data class InfoDispositivo(
     val ubicacionSegundoPlano: Boolean,
     val ultimaPrecisionM: Double?,
     val ultimaUbicacionMs: Long?,
-    val ubicacionSimulada: Boolean?
+    val ubicacionSimulada: Boolean?,
+    /** Registrados por Sistemas en la web (Android no deja leerlos). */
+    val imei: String? = null,
+    val imei2: String? = null,
+    val numeroSerie: String? = null
 ) {
     val almacenamientoUsadoPct: Int?
         get() {
@@ -84,6 +88,8 @@ data class InfoDispositivo(
             val tel = ctx.getSystemService(TelephonyManager::class.java)
             val (red, nivelSenal, dbm) = senal(tel)
             val ultima = ultimaPosicion(ctx)
+            val (imei, imei2, serie) = com.grupopecuario.gpscamiones.operacion.OperacionRepository
+                .getInstance(ctx).identidadRegistrada()
 
             return InfoDispositivo(
                 nombre = leerNombre(ctx),
@@ -118,7 +124,10 @@ data class InfoDispositivo(
                     concedido(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION),
                 ultimaPrecisionM = ultima?.first,
                 ultimaUbicacionMs = ultima?.second,
-                ubicacionSimulada = ultima?.third
+                ubicacionSimulada = ultima?.third,
+                imei = imei,
+                imei2 = imei2,
+                numeroSerie = serie
             )
         }
 

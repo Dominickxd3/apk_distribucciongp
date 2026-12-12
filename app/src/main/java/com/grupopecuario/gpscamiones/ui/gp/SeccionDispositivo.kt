@@ -101,8 +101,9 @@ fun SeccionDispositivo(o: EstadoOperativo, info: InfoDispositivo, identificador:
         Fila("Android", info.android)
         info.parcheSeguridad?.let { Fila("Parche de seguridad", it) }
         Fila("Identificador", identificador)
-        Fila("IMEI", "No disponible")
-        Fila("Número de serie", "No disponible")
+        Fila("IMEI", info.imei ?: "Sin registrar")
+        info.imei2?.let { Fila("IMEI 2", it) }
+        Fila("Número de serie", info.numeroSerie ?: "Sin registrar")
         Fila("Versión instalada", BuildConfig.VERSION_NAME)
         Fila("Última versión", ultimaVersion ?: "Consultando…",
             if (ultimaVersion != null && ultimaVersion != BuildConfig.VERSION_NAME && ultimaVersion != "No disponible") GpColor.Warning else null)
