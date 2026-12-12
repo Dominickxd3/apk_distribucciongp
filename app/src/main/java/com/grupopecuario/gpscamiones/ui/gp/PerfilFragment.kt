@@ -154,13 +154,11 @@ class PerfilFragment : PantallaGp<PerfilFragment.Datos>() {
                     }
                 }
 
-                if (datos.puedeSistemas) {
-                    // Solo dortiz o un administrador: el personal de distribución no ve esta opción
-                    Spacer(Modifier.height(GpSpace.md))
-                    GpCard(contentPadding = PaddingValues(0.dp)) {
-                        GpSettingsRow(R.drawable.lucide_log_out, "Cerrar sesión", tint = GpColor.Danger,
-                            onClick = { principal?.cerrarSesion() })
-                    }
+                // Cualquier usuario puede cerrar sesión (con confirmación); el GPS sigue guardando.
+                Spacer(Modifier.height(GpSpace.md))
+                GpCard(contentPadding = PaddingValues(0.dp)) {
+                    GpSettingsRow(R.drawable.lucide_log_out, "Cerrar sesión", tint = GpColor.Danger,
+                        onClick = { principal?.cerrarSesion() })
                 }
 
                 Text(

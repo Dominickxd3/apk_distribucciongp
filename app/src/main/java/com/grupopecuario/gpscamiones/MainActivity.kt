@@ -331,17 +331,9 @@ class MainActivity : AppCompatActivity() {
         cambiarFragmento(dashboardFragment)
     }
 
-    /** Cerrar sesión: solo dortiz o un administrador (el GPS sigue registrando en el celular). */
+    /** Cerrar sesión: disponible para todos, con confirmación (el GPS sigue registrando en el celular). */
     fun cerrarSesion() {
         val sesion = Sesiones.getInstance(this).getCurrentSession()
-        if (!PermisosSistemas.puedeAdministrar(sesion)) {
-            GpDialogo.Builder(this)
-                .setTitle("No autorizado")
-                .setMessage("Solo Sistemas (dortiz) o un administrador puede cerrar la sesión de este celular.")
-                .setPositiveButton("Entendido", null)
-                .show()
-            return
-        }
         GpDialogo.Builder(this)
             .setTitle("¿Cerrar sesión?")
             .setMessage("Se cerrará la sesión de ${sesion.displayName.ifBlank { sesion.username }}. " +

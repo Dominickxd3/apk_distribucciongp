@@ -106,6 +106,12 @@ class OperacionTracker private constructor(context: Context) {
                 despachoId = try { despachos.despachoActualId() } catch (e: Exception) { null }
             )
             is EventoCicloParada.AlertaCreada -> {
+                val motivoOmitir = motivoParaNoAlertar()
+                if (motivoOmitir != null) {
+                    // La parada se sigue registrando; solo no se pide el motivo.
+                    Log.i("GPSCamiones", "Parada prolongada sin alerta ($motivoOmitir): ${evento.stopId}")
+                    return
+                }
                 registro.registrarAlerta(evento.stopId, evento.fechaMs, evento.segundosDetenido)
                 StopAlertManager.mostrar(appContext, evento.stopId)
                 Log.i("GPSCamiones", "Alerta de parada prolongada: ${evento.stopId}")
@@ -115,6 +121,23 @@ class OperacionTracker private constructor(context: Context) {
                 StopAlertManager.retirar(appContext, evento.stopId)
             }
         }
+    }
+
+    /**
+     * La alerta de parada prolongada solo se pide en ruta: con un despacho que aún
+     * tiene clientes pendientes y fuera de toda geocerca (base, cliente, punto
+     * autorizado). Devuelve por qué no se pide, o null si corresponde pedirla.
+     */
+    private fun motivoParaNoAlertar(): String? {
+        if (monitor.idsDentro.isNotEmpty()) return "dentro de una geocerca"
+        val despacho = try { despachos.actual() } catch (e: Exception) { null }
+        val disponible = despacho as? com.grupopecuario.gpscamiones.despacho.EstadoDespacho.Disponible
+            ?: return "sin despacho en curso"
+        val pendientes = try {
+            com.grupopecuario.gpscamiones.despacho.CalculoDespacho
+                .resumen(disponible.despacho, registro.avance(disponible.despacho.id)).pendientes
+        } catch (e: Exception) { 1 }
+        return if (pendientes <= 0) "despacho terminado" else null
     }
 
     private fun aRegistro(
