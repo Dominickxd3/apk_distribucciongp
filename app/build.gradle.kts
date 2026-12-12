@@ -23,8 +23,8 @@ android {
         applicationId = "com.grupopecuario.gpscamiones"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.2"
+        versionCode = 7
+        versionName = "1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
