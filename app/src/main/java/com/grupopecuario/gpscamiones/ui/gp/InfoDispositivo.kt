@@ -104,7 +104,7 @@ data class InfoDispositivo(
                 sinRestriccionBateria = power?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
                 almacenamientoTotal = total,
                 almacenamientoLibre = libre,
-                operador = tel?.networkOperatorName?.trim()?.takeIf { it.isNotEmpty() },
+                operador = operador(tel),
                 estadoSim = when (tel?.simState) {
                     TelephonyManager.SIM_STATE_READY -> "Activa"
                     TelephonyManager.SIM_STATE_ABSENT -> "Sin SIM"
@@ -129,6 +129,23 @@ data class InfoDispositivo(
                 imei2 = imei2,
                 numeroSerie = serie
             )
+        }
+
+        /** Operadores de Perú por código MCC-MNC de la SIM. */
+        private val OPERADORES_PE = mapOf(
+            "71606" to "Movistar", "71610" to "Claro", "71617" to "Entel", "71615" to "Bitel", "71607" to "Entel"
+        )
+
+        /**
+         * Operador de la SIM (no el nombre que transmite la antena, que puede ser
+         * publicitario, p. ej. "TuCeluConRegalo" en Movistar). Sin permisos.
+         */
+        private fun operador(tel: TelephonyManager?): String? {
+            if (tel == null) return null
+            OPERADORES_PE[tel.simOperator]?.let { return it }
+            val sim = tel.simOperatorName?.trim().orEmpty()
+            if (sim.isNotEmpty()) return sim.replaceFirstChar { it.uppercase() }
+            return tel.networkOperatorName?.trim()?.takeIf { it.isNotEmpty() }
         }
 
         private fun concedido(ctx: Context, permiso: String) =
