@@ -88,7 +88,7 @@ class PerfilDetalleActivity : AppCompatActivity() {
                     }
                     DISPOSITIVO -> {
                         Grupo("Dispositivo") {
-                            GpKeyValue("Modelo", d.modelo.ifBlank { Build.MODEL })
+                            GpKeyValue("Modelo", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim())
                             GpKeyValue("Android", Build.VERSION.RELEASE)
                             GpKeyValue("Identificador", d.dispositivo)
                             GpKeyValue("Versión de la app", BuildConfig.VERSION_NAME)
