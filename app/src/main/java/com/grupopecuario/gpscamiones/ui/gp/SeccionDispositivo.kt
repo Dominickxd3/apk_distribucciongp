@@ -221,7 +221,8 @@ private fun calidadSenal(nivel: Int?): String = when (nivel) {
 }
 
 private fun gb(bytes: Long): String {
-    val g = bytes / 1_000_000_000.0
+    // Como lo muestra Ajustes de Samsung: 128 GB y no 137 GB (Android redondea la capacidad a potencias de 2).
+    val g = bytes / (1024.0 * 1024.0 * 1024.0)
     return if (g >= 10) String.format(Locale.US, "%.0f GB", g) else String.format(Locale.US, "%.1f GB", g)
 }
 
