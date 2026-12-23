@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,9 +33,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +48,7 @@ import com.grupopecuario.gpscamiones.R
 import com.grupopecuario.gpscamiones.despacho.Destino
 import com.grupopecuario.gpscamiones.despacho.EstadoDespacho
 import com.grupopecuario.gpscamiones.despacho.EstadoDestino
+import com.grupopecuario.gpscamiones.operacion.OperacionRepository
 import com.grupopecuario.gpscamiones.ui.ds.GpBadge
 import com.grupopecuario.gpscamiones.ui.ds.GpBadgeVariant
 import com.grupopecuario.gpscamiones.ui.ds.GpButton
@@ -52,11 +61,8 @@ import com.grupopecuario.gpscamiones.ui.ds.GpIconBox
 import com.grupopecuario.gpscamiones.ui.ds.GpIconButton
 import com.grupopecuario.gpscamiones.ui.ds.GpProgress
 import com.grupopecuario.gpscamiones.ui.ds.GpRadius
-import com.grupopecuario.gpscamiones.ui.ds.GpSectionHeader
 import com.grupopecuario.gpscamiones.ui.ds.GpSeparator
 import com.grupopecuario.gpscamiones.ui.ds.GpSpace
-import com.grupopecuario.gpscamiones.ui.ds.GpStat
-import com.grupopecuario.gpscamiones.ui.ds.GpTabs
 import com.grupopecuario.gpscamiones.ui.ds.GpTone
 import com.grupopecuario.gpscamiones.ui.ds.GpTopBar
 import com.grupopecuario.gpscamiones.ui.ds.GpType
@@ -74,13 +80,16 @@ class MiRutaFragment : PantallaGp<EstadoOperativo>() {
         forzarConsultaWeb { ok ->
             actualizando.value = false
             context?.let {
-                Toast.makeText(it, if (ok) "Ruta actualizada" else "Sin conexión con Distribución. Intente en un momento.",
-                    Toast.LENGTH_SHORT).show()
+                Toast.makeText(it, if (ok) "Ruta actualizada" else motivoFallo(it), Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private enum class Filtro(val texto: String) { TODOS("Todos"), PENDIENTES("Pendientes"), ATENDIDOS("Atendidos") }
+    private fun motivoFallo(context: Context): String =
+        if (!OperacionRepository.hayInternet(context)) "Este celular no tiene internet. Revisa el Wi-Fi, el saldo o el plan de datos."
+        else OperacionRepository.getInstance(context).ultimoError.ifBlank { "Sin conexión con Distribución. Intenta en un momento." }
+
+    private enum class Filtro(val texto: String) { TODOS("Todos"), PENDIENTES("Pendientes"), ATENDIDOS("Cerrados") }
 
     @Composable
     override fun Contenido(datos: EstadoOperativo) {
@@ -89,45 +98,55 @@ class MiRutaFragment : PantallaGp<EstadoOperativo>() {
         val destinos = (d as? EstadoDespacho.Disponible)?.despacho?.destinos.orEmpty().sortedBy { it.orden }
         var filtro by rememberSaveable { mutableStateOf(Filtro.TODOS) }
         val estado = { x: Destino -> datos.estados[x.id] ?: EstadoDestino.PENDIENTE }
+        var busqueda by rememberSaveable { mutableStateOf("") }
         val visibles = when (filtro) {
-            Filtro.TODOS -> destinos
+            Filtro.TODOS -> if ((d as? EstadoDespacho.Disponible)?.despacho?.ordenLibre == true) destinos.sortedBy { estado(it).atendido } else destinos
             Filtro.PENDIENTES -> destinos.filter { !estado(it).atendido }
             Filtro.ATENDIDOS -> destinos.filter { estado(it).atendido }
-        }
+        }.filter { coincide(it, busqueda) }
 
         Column(Modifier.fillMaxSize().background(GpColor.Background)) {
             GpTopBar("Mi ruta", subtitle = Formato.fechaLarga()) {
-                GpIconButton(R.drawable.lucide_refresh_cw, "Actualizar ruta", { actualizar() }, iconModifier = Modifier.girando())
+                GpIconButton(R.drawable.lucide_refresh_cw, "Actualizar ruta", { actualizar() },
+                    variant = GpButtonVariant.Ghost, iconModifier = Modifier.girando())
             }
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(GpSpace.gutter),
-                verticalArrangement = Arrangement.spacedBy(GpSpace.sm)
+                verticalArrangement = Arrangement.spacedBy(GpSpace.md)
             ) {
                 if (d is EstadoDespacho.Disponible && destinos.isNotEmpty()) {
-                    val atendidos = destinos.count { estado(it).atendido }
-                    item { ResumenRuta(d.despacho.id, datos.placa, destinos.size, atendidos) }
+                    val pendientes = destinos.filter { !estado(it).atendido }
+                    item { ResumenRuta(d.despacho.numero ?: d.despacho.etiqueta, datos.placa, destinos.size, pendientes, destinos.all { !estado(it).atendido || estado(it) == EstadoDestino.ENTREGADO }) }
                     item {
-                        GpTabs(Filtro.entries.map { it.texto }, filtro.ordinal, { filtro = Filtro.entries[it] },
-                            Modifier.padding(top = GpSpace.sm))
+                        Filtros(filtro, mapOf(Filtro.TODOS to destinos.size, Filtro.PENDIENTES to pendientes.size,
+                            Filtro.ATENDIDOS to destinos.size - pendientes.size)) { filtro = it }
                     }
                     item {
-                        GpSectionHeader("Secuencia de entrega", Modifier.padding(top = GpSpace.sm)) {
-                            Text("${visibles.size} ${if (visibles.size == 1) "destino" else "destinos"}",
-                                style = GpType.caption, color = GpColor.MutedForeground)
-                        }
+                        CampoTexto(busqueda, { busqueda = it.take(60) }, "Buscar cliente o pedido...", "Buscar cliente o pedido")
                     }
                     if (visibles.isEmpty()) {
                         item {
                             Text(
-                                if (filtro == Filtro.PENDIENTES) "No quedan clientes pendientes." else "Aún no hay clientes atendidos.",
+                                when {
+                                    busqueda.isNotBlank() -> "Ningún pedido coincide con la búsqueda."
+                                    filtro == Filtro.PENDIENTES -> "No quedan pedidos pendientes."
+                                    else -> "Aún no cerraste ningún pedido."
+                                },
                                 style = GpType.bodySm, color = GpColor.MutedForeground, textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth().padding(GpSpace.xxl)
                             )
                         }
                     }
                     items(visibles, key = { it.id }) { destino ->
-                        FilaDestino(destino, estado(destino)) { DestinoActivity.abrir(ctx, destino.id) }
+                        FilaDestino(destino, estado(destino), { DestinoActivity.abrir(ctx, destino.id) }) {
+                            if (estado(destino) == EstadoDestino.LLEGADA_REGISTRADA) EntregaActivity.abrir(ctx, destino.id)
+                            else DestinoActivity.abrir(ctx, destino.id)
+                        }
+                    }
+                    if (visibles.isNotEmpty()) item {
+                        Text("Mostrando pedidos de la jornada", style = GpType.caption, color = GpColor.MutedForeground,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 } else {
                     item { VehiculoEnEspera(datos.placa) }
@@ -137,10 +156,14 @@ class MiRutaFragment : PantallaGp<EstadoOperativo>() {
                                 "Sin vehículo asignado",
                                 "Distribución debe asignar un camión a este celular."
                             )
+                            is EstadoDespacho.Disponible -> SinRuta(
+                                "Aún no hay pedidos en tu camión",
+                                "Tu salida está confirmada. Los pedidos aparecerán aquí cuando Distribución los ponga en el camión."
+                            )
                             is EstadoDespacho.Error -> SinRuta("No se pudo obtener la ruta", d.mensaje)
                             else -> SinRuta(
-                                "Sin ruta asignada",
-                                "Los clientes aparecerán cuando Distribución publique tu despacho."
+                                "Sin pedidos asignados",
+                                "Aparecerán aquí al momento cuando Distribución los ponga en tu camión."
                             )
                         }
                     }
@@ -160,76 +183,98 @@ class MiRutaFragment : PantallaGp<EstadoOperativo>() {
 
     // ---------- Con ruta ----------
 
+    private fun coincide(d: Destino, busqueda: String): Boolean {
+        val texto = simple(busqueda).ifBlank { return true }
+        return texto in simple(d.clienteNombre) || d.pedidos.any { texto in simple(it.numero) } || d.guias.any { texto in simple(it.numero) }
+    }
+
+    private fun simple(t: String) = java.text.Normalizer.normalize(t.trim(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase()
+
     @Composable
-    private fun ResumenRuta(codigo: String, placa: String, total: Int, atendidos: Int) {
+    private fun ResumenRuta(codigo: String, placa: String, total: Int, pendientes: List<Destino>, soloEntregados: Boolean) {
+        val cerrados = total - pendientes.size
         GpCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GpIconBox(R.drawable.lucide_truck)
+                GpIconBox(R.drawable.lucide_truck, tone = GpTone.Neutral, size = 36.dp)
                 Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
-                    Text(placa.ifBlank { "Sin placa" }, style = GpType.subheading, color = GpColor.Foreground, maxLines = 1)
-                    Text("Despacho $codigo", style = GpType.caption, color = GpColor.MutedForeground,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(placa.ifBlank { "Sin placa" }, style = GpType.heading, color = GpColor.Foreground, maxLines = 1)
+                    Text(codigo, style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text("$atendidos/$total", style = GpType.numeric, color = GpColor.Foreground)
+                Text("$cerrados/$total", style = GpType.heading, color = GpColor.Foreground)
             }
-            GpProgress(if (total == 0) 0f else atendidos.toFloat() / total, Modifier.padding(top = GpSpace.md))
-            Text("$atendidos atendidos · ${total - atendidos} pendientes", style = GpType.caption,
-                color = GpColor.MutedForeground, modifier = Modifier.padding(top = GpSpace.sm))
+            GpProgress(if (total == 0) 0f else cerrados.toFloat() / total, Modifier.padding(top = GpSpace.md), color = GpColor.Success)
+            Row(Modifier.padding(top = GpSpace.sm)) {
+                Text("$cerrados ${if (soloEntregados) "entregado" else "cerrado"}${if (cerrados == 1) "" else "s"}", style = GpType.caption,
+                    color = GpColor.Success, modifier = Modifier.weight(1f))
+                Text("${pendientes.size} ${if (pendientes.size == 1) "pendiente" else "pendientes"} · ${Formato.kg(pendientes.sumOf { it.pesoKg })}",
+                    style = GpType.caption, color = GpColor.MutedForeground)
+            }
         }
     }
 
     @Composable
-    private fun FilaDestino(destino: Destino, estado: EstadoDestino, alPulsar: () -> Unit) {
-        val siguiente = estado == EstadoDestino.SIGUIENTE || estado == EstadoDestino.LLEGADA_REGISTRADA
-        val atendido = estado.atendido
-        GpCard(
-            onClick = alPulsar,
-            borderColor = if (siguiente) GpColor.Foreground else GpColor.Border,
-            contentPadding = PaddingValues(GpSpace.md + 2.dp)
-        ) {
+    private fun Filtros(elegido: Filtro, cantidades: Map<Filtro, Int>, alElegir: (Filtro) -> Unit) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GpSpace.xs)) {
+            Filtro.entries.forEach { f ->
+                val activo = f == elegido
+                Box(
+                    Modifier.clip(RoundedCornerShape(24.dp))
+                        .background(if (activo) GpColor.Border else GpColor.Background)
+                        .clickable { alElegir(f) }
+                        .semantics { role = Role.Tab; selected = activo }
+                        .heightIn(min = 48.dp).padding(horizontal = GpSpace.md),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("${f.texto} ${cantidades[f] ?: 0}", style = GpType.label, maxLines = 1,
+                        color = if (activo) GpColor.Foreground else GpColor.MutedForeground)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun FilaDestino(destino: Destino, estado: EstadoDestino, alPulsar: () -> Unit, alActuar: () -> Unit) {
+        GpCard(onClick = alPulsar, contentPadding = PaddingValues(GpSpace.md)) {
             Row(verticalAlignment = Alignment.Top) {
-                MarcaOrden(destino.orden, estado, siguiente)
-                Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
-                    Text(destino.clienteNombre, style = GpType.subheading, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = if (atendido) GpColor.MutedForeground else GpColor.Foreground)
-                    Text(destino.direccion ?: "Dirección no registrada", style = GpType.caption, color = GpColor.MutedForeground,
+                MarcaOrden(destino.orden, estado)
+                Column(Modifier.weight(1f).padding(horizontal = GpSpace.sm), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(destino.clienteNombre, style = GpType.subheading, color = GpColor.Foreground,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.lucide_map_pin), null, tint = GpColor.MutedForeground, modifier = Modifier.size(12.dp))
+                        Text(destino.direccion ?: "Dirección no registrada", style = GpType.caption, color = GpColor.MutedForeground,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = GpSpace.xs))
+                    }
+                    Text(tituloPedido(destino).removePrefix("Pedido ") + if (destino.pesoKg > 0) " · ${Formato.kg(destino.pesoKg)}" else "",
+                        style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Icon(painterResource(R.drawable.lucide_chevron_right), null, tint = GpColor.MutedForeground,
-                    modifier = Modifier.padding(top = 2.dp).size(18.dp))
+                Icon(painterResource(R.drawable.lucide_chevron_right), null, tint = GpColor.MutedForeground, modifier = Modifier.size(18.dp))
             }
-            Row(Modifier.padding(top = GpSpace.md), verticalAlignment = Alignment.CenterVertically) {
-                val partes = buildList {
-                    if (destino.pesoKg > 0) add(Formato.kg(destino.pesoKg))
-                    if (destino.guias.isNotEmpty()) add("${destino.guias.size} ${if (destino.guias.size == 1) "guía" else "guías"}")
-                    else if (destino.pedidos.isNotEmpty()) add("${destino.pedidos.size} ${if (destino.pedidos.size == 1) "pedido" else "pedidos"}")
-                }
-                Icon(painterResource(R.drawable.lucide_package), null, tint = GpColor.MutedForeground, modifier = Modifier.size(14.dp))
-                Text(partes.joinToString(" · ").ifBlank { "Sin carga registrada" }, style = GpType.caption,
-                    color = GpColor.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 6.dp))
+            GpSeparator(Modifier.padding(top = GpSpace.md, bottom = GpSpace.xs))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 EtiquetaEstadoDestino(estado)
-            }
-            if (siguiente) {
-                Spacer(Modifier.height(GpSpace.md))
-                GpButton("Ver destino", alPulsar, icon = R.drawable.lucide_navigation, fullWidth = true)
+                Spacer(Modifier.weight(1f))
+                val (texto, variante) = when {
+                    estado.atendido -> "Ver detalle" to GpButtonVariant.Secondary
+                    estado == EstadoDestino.LLEGADA_REGISTRADA -> "Registrar entrega" to GpButtonVariant.Primary
+                    else -> "Ver pedido" to GpButtonVariant.Outline
+                }
+                GpButton(texto, alActuar, variant = variante, size = GpButtonSize.Sm, trailingIcon = R.drawable.lucide_arrow_right)
             }
         }
     }
 
-    /** Número de visita; los atendidos muestran un ícono de estado (no solo color). */
+    /** Número del pedido; los cerrados muestran un ícono de estado (no solo color). */
     @Composable
-    private fun MarcaOrden(orden: Int, estado: EstadoDestino, siguiente: Boolean) {
-        when {
-            estado == EstadoDestino.ENTREGADO -> GpIconBox(R.drawable.lucide_check, tone = GpTone.Success, size = 36.dp)
-            estado == EstadoDestino.RECHAZADO || estado == EstadoDestino.NO_REALIZADO ->
-                GpIconBox(R.drawable.lucide_x, tone = GpTone.Danger, size = 36.dp)
-            estado == EstadoDestino.PARCIAL -> GpIconBox(R.drawable.lucide_circle_alert, tone = GpTone.Warning, size = 36.dp)
-            siguiente -> Box(
-                Modifier.size(36.dp).background(GpColor.Foreground, androidx.compose.foundation.shape.RoundedCornerShape(GpRadius.md)),
-                contentAlignment = Alignment.Center
-            ) { Text("%02d".format(orden), style = GpType.numeric, color = GpColor.Surface) }
-            else -> NumeroOrden(orden)
+    private fun MarcaOrden(orden: Int, estado: EstadoDestino) {
+        when (estado) {
+            EstadoDestino.ENTREGADO -> GpIconBox(R.drawable.lucide_check, tone = GpTone.Success, size = 32.dp)
+            EstadoDestino.RECHAZADO, EstadoDestino.NO_REALIZADO -> GpIconBox(R.drawable.lucide_x, tone = GpTone.Danger, size = 32.dp)
+            EstadoDestino.PARCIAL -> GpIconBox(R.drawable.lucide_circle_alert, tone = GpTone.Warning, size = 32.dp)
+            else -> Box(Modifier.size(32.dp).background(GpColor.Foreground, RoundedCornerShape(GpRadius.md)), contentAlignment = Alignment.Center) {
+                Text("%02d".format(orden), style = GpType.numeric, color = GpColor.Surface)
+            }
         }
     }
 

@@ -21,6 +21,8 @@ object EsquemaGpRutas {
     const val SYNC_PENDIENTE_BACKEND = "PENDIENTE_BACKEND"
     const val SYNC_PENDIENTE = "PENDIENTE"
     const val SYNC_CONFIRMADO = "CONFIRMADO"
+    /** El archivo ya no está en el celular: no hay nada que enviar. */
+    const val SYNC_SIN_ARCHIVO = "SIN_ARCHIVO"
 
     fun crear(db: SQLiteDatabase) {
         db.execSQL(

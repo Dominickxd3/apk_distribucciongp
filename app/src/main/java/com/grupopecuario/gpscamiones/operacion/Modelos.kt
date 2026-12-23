@@ -1,5 +1,7 @@
 package com.grupopecuario.gpscamiones.operacion
 
+import com.grupopecuario.gpscamiones.despacho.Despacho
+
 /**
  * Modelos de la configuración operativa que la web administrable asigna a este
  * celular: qué camión es, qué ruta sigue, sus paradas y las geocercas vigentes.
@@ -94,7 +96,9 @@ data class ConfiguracionOperativa(
     val geocercas: List<Geocerca>,
     val umbrales: UmbralesParada,
     val version: String,
-    val descargadaMs: Long
+    val descargadaMs: Long,
+    /** Despacho confirmado en la web para este camión: chofer, horario, clientes y pedidos. */
+    val despacho: Despacho? = null
 ) {
     /** Geocercas de la web más un círculo por cada parada de la ruta. */
     val geocercasEfectivas: List<Geocerca> by lazy {

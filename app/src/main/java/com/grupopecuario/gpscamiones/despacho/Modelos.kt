@@ -52,9 +52,33 @@ data class Despacho(
     val fecha: String,
     val placa: String,
     val destinos: List<Destino>,
-    val origen: OrigenDespacho
+    val origen: OrigenDespacho,
+    val programacion: Programacion? = null,
+    /** El chofer decide el orden de visita: no se marca ningún cliente como "siguiente". */
+    val ordenLibre: Boolean = false,
+    /** Número de la orden confirmada; null si los pedidos ya están en el camión y falta confirmarla. */
+    val numero: String? = null
 ) {
+    val etiqueta: String get() = when {
+        numero != null -> "Despacho $numero"
+        ordenLibre -> "Salida por confirmar"
+        else -> "Despacho $id"
+    }
     val pesoTotalKg: Double get() = destinos.sumOf { it.pesoKg }
+}
+
+/** Salida programada en la web. Horas en formato HH:mm. */
+data class Programacion(val chofer: String, val auxiliar: String?, val salida: String, val retorno: String?) {
+    /** Texto del aviso si la persona no es el chofer programado; null si coincide. No bloquea nada. */
+    fun avisoPara(persona: String): String? = when {
+        chofer.isBlank() || igual(persona, chofer) -> null
+        auxiliar != null && igual(persona, auxiliar) -> "En la web figuras como auxiliar. El chofer programado es $chofer."
+        else -> "El chofer programado para este camión es $chofer."
+    }
+
+    private fun igual(a: String, b: String) = normal(a) == normal(b)
+    private fun normal(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").uppercase().split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /** Resultado que el auxiliar declara al confirmar la entrega. */
@@ -116,7 +140,7 @@ object CalculoDespacho {
             }
         }.toMutableMap()
         // El siguiente destino es el primero en orden que sigue pendiente (si no hay uno con llegada en curso)
-        if (base.values.none { it == EstadoDestino.LLEGADA_REGISTRADA }) {
+        if (!despacho.ordenLibre && base.values.none { it == EstadoDestino.LLEGADA_REGISTRADA }) {
             despacho.destinos.sortedBy { it.orden }
                 .firstOrNull { base[it.id] == EstadoDestino.PENDIENTE }
                 ?.let { base[it.id] = EstadoDestino.SIGUIENTE }

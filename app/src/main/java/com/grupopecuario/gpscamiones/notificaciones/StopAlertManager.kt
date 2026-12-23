@@ -24,6 +24,8 @@ object StopAlertManager {
     const val CHANNEL_ALERTAS = "alertas_paradas"
     const val MENSAJE = "El vehículo permanece detenido desde hace 10 minutos. Por favor, indique el motivo."
 
+    const val MENSAJE_CLIENTE_AJENO = "Estás detenido en un cliente que no está en tu despacho. Indica el motivo."
+
     fun crearCanales(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -37,7 +39,8 @@ object StopAlertManager {
 
     private fun idNotificacion(stopId: String) = 20_000 + (stopId.hashCode() and 0x7FFF)
 
-    fun mostrar(context: Context, stopId: String) {
+    fun mostrar(context: Context, stopId: String, clienteAjeno: String? = null) {
+        val mensaje = if (clienteAjeno != null) MENSAJE_CLIENTE_AJENO else MENSAJE
         crearCanales(context)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -57,8 +60,8 @@ object StopAlertManager {
         val notificacion = NotificationCompat.Builder(context, CHANNEL_ALERTAS)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("Parada prolongada detectada")
-            .setContentText(MENSAJE)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$MENSAJE\nResponda solo cuando sea seguro hacerlo."))
+            .setContentText(mensaje)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(mensaje, clienteAjeno?.let { "Cliente: $it" }).joinToString("\n") + "\nResponda solo cuando sea seguro hacerlo."))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(pending)

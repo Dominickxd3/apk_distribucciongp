@@ -80,6 +80,8 @@ data class PosicionDisponible(
     }
 }
 
+data class EvidenciaPorEnviar(val id: String, val entregaId: String, val tipo: String, val ruta: String)
+
 data class EvidenciaRegistrada(
     val id: String,
     val tipo: TipoEvidencia,
@@ -87,6 +89,18 @@ data class EvidenciaRegistrada(
     val sha256: String,
     val capturadaMs: Long,
     val guia: String?
+)
+
+/** Entrega ya cerrada, para mostrar su resumen. */
+data class EntregaRegistrada(
+    val confirmadaMs: Long,
+    val receptor: String?,
+    val observaciones: String?,
+    val rutaFirma: String?,
+    val rutasFotos: List<String>,
+    /** La web confirmó la entrega, y también cada foto y la firma. */
+    val enviada: Boolean,
+    val archivosEnviados: Boolean
 )
 
 enum class TipoEvidencia(val etiqueta: String) {
@@ -242,7 +256,8 @@ class RegistroOperativo private constructor(context: Context) {
     fun contarPendientesDeEnvio(): Int {
         val excluir = arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO, EsquemaGpRutas.SYNC_PENDIENTE_BACKEND)
         return contar("SELECT COUNT(*) FROM $COLA WHERE sync_estado NOT IN (?, ?)", excluir) +
-            contar("SELECT COUNT(*) FROM $EVIDENCIAS WHERE sync_estado NOT IN (?, ?)", excluir)
+            contar("SELECT COUNT(*) FROM $EVIDENCIAS WHERE entrega_id IS NOT NULL AND sync_estado NOT IN (?, ?)",
+                arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO, EsquemaGpRutas.SYNC_SIN_ARCHIVO))
     }
 
     // ------------------------------------------------------------------ Paradas y alertas
@@ -266,7 +281,7 @@ class RegistroOperativo private constructor(context: Context) {
             coordenadas = Triple(lat, lon, precision))
     }
 
-    fun registrarAlerta(stopId: String, alertaMs: Long, segundosDetenido: Long) {
+    fun registrarAlerta(stopId: String, alertaMs: Long, segundosDetenido: Long, clienteAjeno: String? = null) {
         db.execSQL(
             "UPDATE $PARADAS SET alerta_ms = ?, estado_respuesta = CASE WHEN estado_respuesta = ? THEN ? ELSE estado_respuesta END, actualizado_ms = ? WHERE stop_id = ? AND alerta_ms IS NULL",
             arrayOf<Any>(alertaMs, EstadoRespuesta.NO_REQUERIDA.name, EstadoRespuesta.PENDIENTE.name, System.currentTimeMillis(), stopId)
@@ -274,8 +289,13 @@ class RegistroOperativo private constructor(context: Context) {
         val p = parada(stopId)
         agregarEvento("STOP_ALERT_CREATED", alertaMs, stopId = stopId,
             coordenadas = p?.let { Triple(it.latitud, it.longitud, null) },
-            datos = JSONObject().put("secondsStopped", segundosDetenido))
+            datos = JSONObject().put("secondsStopped", segundosDetenido).put("foreignClient", clienteAjeno))
     }
+
+    /** Cliente que no está en el despacho y donde ocurrió la parada; null si fue en otro lugar. */
+    fun clienteAjeno(stopId: String): String? = db.rawQuery(
+        "SELECT datos_json FROM $COLA WHERE stop_id = ? AND tipo = 'STOP_ALERT_CREATED' LIMIT 1", arrayOf(stopId)
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) JSONObject(c.getString(0)).optString("foreignClient").ifBlank { null } else null }
 
     fun registrarFinParada(stopId: String, finMs: Long, duracionSegundos: Long) {
         db.execSQL(
@@ -442,18 +462,41 @@ class RegistroOperativo private constructor(context: Context) {
             }
         }
 
+    fun entrega(despachoId: String, destinoId: String): EntregaRegistrada? = db.rawQuery(
+        "SELECT id, confirmada_ms, receptor, observaciones, firma_evidencia_id, sync_estado FROM $ENTREGAS " +
+            "WHERE despacho_id = ? AND destino_id = ? ORDER BY confirmada_ms DESC LIMIT 1",
+        arrayOf(despachoId, destinoId)
+    ).use { c ->
+        if (!c.moveToFirst()) return null
+        var firma: String? = null
+        val fotos = mutableListOf<String>()
+        var archivosEnviados = true
+        db.rawQuery("SELECT id, tipo, ruta_archivo, sync_estado FROM $EVIDENCIAS WHERE entrega_id = ? ORDER BY capturada_ms",
+            arrayOf(c.getString(0))).use { e ->
+            while (e.moveToNext()) {
+                if (e.getString(1) != TipoEvidencia.FIRMA.name) fotos.add(e.getString(2))
+                else if (e.getString(0) == c.getString(4)) firma = e.getString(2)
+                if (e.getString(3) != EsquemaGpRutas.SYNC_CONFIRMADO) archivosEnviados = false
+            }
+        }
+        EntregaRegistrada(c.getLong(1), c.getString(2), c.getString(3), firma, fotos,
+            c.getString(5) == EsquemaGpRutas.SYNC_CONFIRMADO, archivosEnviados)
+    }
+
     fun registrarEntrega(
         despachoId: String,
         destino: Destino,
         resultado: ResultadoEntrega,
         receptor: String?,
         observaciones: String?,
-        firmaEvidenciaId: String?
+        firmaEvidenciaId: String?,
+        /** La que se tomó al tocar Confirmar; si no la hubo, vale la última del recorrido. */
+        ubicacion: PosicionDisponible? = null
     ): String {
         val ctx = contexto()
         val id = UUID.randomUUID().toString()
         val ahora = System.currentTimeMillis()
-        val pos = helper.obtenerUltimaUbicacionParaEntrega(ctx.providerUnitId, ahora, soloEnviada = false)
+        val pos = ubicacion ?: helper.obtenerUltimaUbicacionParaEntrega(ctx.providerUnitId, ahora, soloEnviada = false)
             ?.let { convertirPosicion(it, ahora) }
         val enviada = helper.obtenerUltimaUbicacionParaEntrega(ctx.providerUnitId, ahora, soloEnviada = true)
             ?.let { convertirPosicion(it, ahora) }
@@ -539,6 +582,20 @@ class RegistroOperativo private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    /** Fotos y firmas de entregas que la web ya recibió. */
+    fun evidenciasPorEnviar(): List<EvidenciaPorEnviar> = db.rawQuery(
+        "SELECT v.id, v.entrega_id, v.tipo, v.ruta_archivo FROM $EVIDENCIAS v JOIN $ENTREGAS e ON e.id = v.entrega_id " +
+            "WHERE e.sync_estado = ? AND v.sync_estado NOT IN (?, ?) ORDER BY v.capturada_ms LIMIT 200",
+        arrayOf(EsquemaGpRutas.SYNC_CONFIRMADO, EsquemaGpRutas.SYNC_CONFIRMADO, EsquemaGpRutas.SYNC_SIN_ARCHIVO)
+    ).use { c ->
+        buildList { while (c.moveToNext()) add(EvidenciaPorEnviar(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) }
+    }
+
+    fun marcarEvidencia(id: String, estado: String) {
+        db.update(EVIDENCIAS, ContentValues().apply { put("sync_estado", estado) }, "id = ?", arrayOf(id))
+        CambiosOperativos.notificar()
     }
 
     fun confirmarEntregas(ids: List<String>) {

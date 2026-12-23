@@ -9,7 +9,14 @@ import android.util.Log
 import com.grupopecuario.gpscamiones.DiagnosticoSync
 import com.grupopecuario.gpscamiones.auth.AuthManager
 import com.grupopecuario.gpscamiones.config.ConfigManager
+import com.grupopecuario.gpscamiones.notificaciones.AvisoPedidos
 import com.grupopecuario.gpscamiones.notificaciones.Notificaciones
+import com.grupopecuario.gpscamiones.despacho.Despacho
+import com.grupopecuario.gpscamiones.despacho.Destino
+import com.grupopecuario.gpscamiones.despacho.OrigenDespacho
+import com.grupopecuario.gpscamiones.despacho.Pedido
+import com.grupopecuario.gpscamiones.despacho.Producto
+import com.grupopecuario.gpscamiones.despacho.Programacion
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -59,11 +66,69 @@ class OperacionRepository private constructor(context: Context) {
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
 
+        /** Aviso para la campana cuando llega un despacho o cambia lo que el chofer necesita saber. */
+        fun avisoDespacho(antes: Despacho?, ahora: Despacho?): Pair<String, String>? {
+            val previos = antes?.takeIf { ahora == null || it.placa == ahora.placa }?.destinos.orEmpty()
+            val actuales = ahora?.destinos.orEmpty()
+            val nuevos = actuales.filter { a -> previos.none { it.id == a.id } }
+            // Al cambiar de día los anteriores salen solos: no es que Distribución los haya quitado
+            val quitados = if (ahora != null && ahora.id != antes?.id) emptyList() else previos.filter { p -> actuales.none { it.id == p.id } }
+            fun lista(d: List<Destino>) = d.take(3).joinToString(" · ") { x -> "${x.pedidos.firstOrNull()?.numero.orEmpty()} ${x.clienteNombre}".trim() } +
+                if (d.size > 3) " y ${d.size - 3} más" else ""
+            val salida = ahora?.programacion?.takeIf { it != antes?.programacion }
+            return when {
+                nuevos.isNotEmpty() -> (if (nuevos.size == 1) "Pedido nuevo en tu camión" else "${nuevos.size} pedidos nuevos en tu camión") to lista(nuevos)
+                quitados.isNotEmpty() -> (if (quitados.size == 1) "Se quitó un pedido de tu camión" else "Se quitaron ${quitados.size} pedidos de tu camión") to lista(quitados)
+                salida != null -> "Salida programada: ${salida.salida}" to "Chofer: ${salida.chofer}."
+                else -> null
+            }
+        }
+
         /** Raíz del API a partir de la URL configurada (o la de producción). */
         fun urlBase(config: ConfigManager): String {
             val configurado = config.servidorSyncUrl.trim()
             val base = configurado.ifBlank { "https://distribucionrutas.duckdns.org" }
             return if (base.contains("/api/")) base.substringBefore("/api/") else base.trimEnd('/')
+        }
+
+        /** La web omite "dispatch" cuando no pudo consultarlo: se conserva el que tenía el mismo camión. */
+        fun conservarDespacho(nuevo: JSONObject, anterior: JSONObject?) {
+            if (nuevo.has("dispatch") || anterior == null) return
+            val placa = nuevo.optJSONObject("vehicle")?.optString("plate") ?: return
+            if (placa == anterior.optJSONObject("vehicle")?.optString("plate"))
+                anterior.optJSONObject("dispatch")?.let { nuevo.put("dispatch", it) }
+        }
+
+        fun leerDespacho(o: JSONObject, placa: String): Despacho {
+            fun JSONObject.texto(clave: String) = if (isNull(clave)) null else optString(clave).trim().ifBlank { null }
+            fun <T> JSONObject.lista(clave: String, leer: (JSONObject, Int) -> T): List<T> =
+                (optJSONArray(clave) ?: JSONArray()).let { a -> (0 until a.length()).map { leer(a.getJSONObject(it), it) } }
+            return Despacho(
+                id = o.getString("id"), fecha = o.getString("date"), placa = placa,
+                destinos = o.lista("stops") { d, i ->
+                    Destino(
+                        id = d.getString("id"), orden = i + 1,
+                        clienteId = d.texto("clientId") ?: d.getString("id"),
+                        clienteNombre = d.texto("name") ?: "Cliente sin nombre",
+                        direccion = d.texto("address"),
+                        latitud = if (d.isNull("latitude")) null else d.getDouble("latitude"),
+                        longitud = if (d.isNull("longitude")) null else d.getDouble("longitude"),
+                        pedidos = d.lista("orders") { p, _ ->
+                            Pedido(p.getString("id"), p.optString("number"), p.optDouble("weightKg", 0.0),
+                                p.lista("products") { x, _ ->
+                                    val unidades = x.optDouble("units", 0.0)
+                                    if (unidades > 0) Producto(x.optString("name"), unidades, "und.")
+                                    else Producto(x.optString("name"), x.optDouble("weightKg", 0.0), "kg")
+                                })
+                        },
+                        guias = emptyList()
+                    )
+                },
+                origen = OrigenDespacho.WEB,
+                programacion = o.texto("driver")?.let { Programacion(it, o.texto("assistant"), o.texto("departure").orEmpty(), o.texto("returnTime")) },
+                ordenLibre = true,
+                numero = o.texto("number")
+            )
         }
 
         fun parsear(json: JSONObject, descargadaMs: Long): ConfiguracionOperativa {
@@ -141,7 +206,9 @@ class OperacionRepository private constructor(context: Context) {
                 geocercas = geocercas,
                 umbrales = umbrales,
                 version = json.optString("configVersion"),
-                descargadaMs = descargadaMs
+                descargadaMs = descargadaMs,
+                // Un despacho mal formado no debe impedir recibir el camión y las geocercas
+                despacho = vehiculo?.let { v -> json.optJSONObject("dispatch")?.let { runCatching { leerDespacho(it, v.placa) }.getOrNull() } }
             )
         }
     }
@@ -183,6 +250,12 @@ class OperacionRepository private constructor(context: Context) {
 
     val ultimoError: String
         get() = prefs.getString(KEY_ULTIMO_ERROR, "") ?: ""
+
+    /** Token de una sesión que la web todavía acepta, o null. */
+    internal fun tokenVigente(): String? = auth.getCurrentSession().let { s ->
+        s.token?.takeIf { it.isNotBlank() && s.isAuthenticated && s.role != com.grupopecuario.gpscamiones.auth.Role.INVITADO &&
+            !DiagnosticoSync.tokenFueRechazado(appContext, it) }
+    }
 
     fun debeRefrescar(ahora: Long = System.currentTimeMillis(), intervaloMs: Long = INTERVALO_REFRESCO_MS): Boolean =
         ahora - prefs.getLong(KEY_ULTIMO_INTENTO_MS, 0L) >= intervaloMs
@@ -238,10 +311,12 @@ class OperacionRepository private constructor(context: Context) {
             }
             val texto = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val ahora = System.currentTimeMillis()
-            val nueva = parsear(JSONObject(texto), ahora)
+            val json = JSONObject(texto)
+            conservarDespacho(json, prefs.getString(KEY_JSON, null)?.let { runCatching { JSONObject(it) }.getOrNull() })
+            val nueva = parsear(json, ahora)
             avisarCambios(actual(), nueva)
             prefs.edit()
-                .putString(KEY_JSON, texto)
+                .putString(KEY_JSON, json.toString())
                 .putLong(KEY_DESCARGADA_MS, ahora)
                 .putString(KEY_ULTIMO_ERROR, "")
                 .apply()
@@ -278,6 +353,7 @@ class OperacionRepository private constructor(context: Context) {
                     "Distribución quitó la asignación de camión de este celular.")
             }
         }
+        avisoDespacho(antes.despacho, nueva.despacho)?.let { (titulo, detalle) -> AvisoPedidos.mostrar(appContext, titulo, detalle) }
         val ruta = nueva.ruta
         if (ruta != null && ruta.id != antes.ruta?.id) {
             val paradas = ruta.paradas.size

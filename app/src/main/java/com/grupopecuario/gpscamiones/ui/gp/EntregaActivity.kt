@@ -3,58 +3,48 @@ package com.grupopecuario.gpscamiones.ui.gp
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,20 +53,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.grupopecuario.gpscamiones.GPSSyncClient
 import com.grupopecuario.gpscamiones.R
@@ -84,15 +79,22 @@ import com.grupopecuario.gpscamiones.datos.EvidenciaRegistrada
 import com.grupopecuario.gpscamiones.datos.RegistroOperativo
 import com.grupopecuario.gpscamiones.datos.TipoEvidencia
 import com.grupopecuario.gpscamiones.despacho.Despacho
-import com.grupopecuario.gpscamiones.despacho.Destino
 import com.grupopecuario.gpscamiones.despacho.DespachoRepository
+import com.grupopecuario.gpscamiones.despacho.Destino
 import com.grupopecuario.gpscamiones.despacho.EstadoDespacho
 import com.grupopecuario.gpscamiones.despacho.ResultadoEntrega
+import com.grupopecuario.gpscamiones.ui.ds.GpButton
+import com.grupopecuario.gpscamiones.ui.ds.GpButtonSize
+import com.grupopecuario.gpscamiones.ui.ds.GpButtonVariant
+import com.grupopecuario.gpscamiones.ui.ds.GpCard
+import com.grupopecuario.gpscamiones.ui.ds.GpColor
+import com.grupopecuario.gpscamiones.ui.ds.GpRadius
+import com.grupopecuario.gpscamiones.ui.ds.GpSpace
+import com.grupopecuario.gpscamiones.ui.ds.GpTopBar
+import com.grupopecuario.gpscamiones.ui.ds.GpType
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Evidencias y conformidad de entrega. Las fotos y la firma se guardan en archivos
@@ -120,6 +122,9 @@ class EntregaActivity : AppCompatActivity() {
     private val trazoActual = mutableStateListOf<Offset>()
     private val tamanoFirma = mutableStateOf(IntSize.Zero)
     private val guardando = mutableStateOf(false)
+    private val llegadaMs = mutableStateOf<Long?>(null)
+    /** Se tocó Confirmar con datos incompletos: desde ahí se marca lo que falta. */
+    private val revisar = mutableStateOf(false)
 
     private var fotoPendiente: Pair<File, TipoEvidencia>? = null
     private var fotoCapturada: Pair<File, TipoEvidencia>? = null
@@ -165,7 +170,9 @@ class EntregaActivity : AppCompatActivity() {
             val d = (DespachoRepository.getInstance(this).actual() as? EstadoDespacho.Disponible)?.despacho
             val dest = d?.destinos?.firstOrNull { it.id == id }
             val previas = if (d != null && dest != null) registro.evidencias(d.id, dest.id) else emptyList()
+            val llegada = d?.let { registro.avance(it.id)[id]?.llegadaMs }
             runOnUiThread {
+                llegadaMs.value = llegada
                 if (d == null || dest == null) { finish(); return@runOnUiThread }
                 despacho.value = d; destino.value = dest
                 evidencias.clear(); evidencias.addAll(previas)
@@ -202,198 +209,162 @@ class EntregaActivity : AppCompatActivity() {
     @Composable
     private fun Pantalla() {
         val dest = destino.value ?: return
-        val guia = dest.guias.firstOrNull()?.numero
-        val faltante = when {
-            receptor.value.isBlank() -> "Ingrese el nombre del receptor"
-            trazos.isEmpty() -> "Falta la firma de conformidad"
-            else -> null
-        }
-        val fotos = evidencias.filter { it.tipo != TipoEvidencia.FIRMA }
-
-        Column(Modifier.fillMaxSize().background(GpColores.Fondo).statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Encabezado(
-                antetitulo = "Registrar entrega · " + (guia?.let { "Guía $it" } ?: "Destino %02d".format(dest.orden)),
-                titulo = dest.clienteNombre,
-                alVolver = { finish() }
-            )
+        val foco = LocalFocusManager.current
+        var firmando by remember { mutableStateOf(false) }
+        val faltaReceptor = revisar.value && receptor.value.isBlank()
+        val faltaFirma = revisar.value && trazos.isEmpty()
+        Column(Modifier.fillMaxSize().background(GpColor.Surface).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            GpTopBar("Confirmar entrega", subtitle = tituloPedido(dest), onBack = { finish() })
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.weight(1f).background(GpColor.Background).verticalScroll(rememberScrollState()).padding(GpSpace.gutter),
+                verticalArrangement = Arrangement.spacedBy(GpSpace.md)
             ) {
-                Seccion(1, "Evidencia fotográfica", completa = fotos.isNotEmpty()) {
-                    EvidenciaFotografica(fotos)
-                }
-
-                Seccion(
-                    2, "Conformidad del cliente",
-                    completa = receptor.value.isNotBlank() && trazos.isNotEmpty(),
-                    requisito = true
-                ) {
-                    OutlinedTextField(
-                        value = receptor.value, onValueChange = { receptor.value = it.take(120) },
-                        label = { Text("Nombre de quien recibe") }, singleLine = true,
-                        shape = RoundedCornerShape(12.dp), colors = coloresCampo(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)) {
-                        Text("Firma", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = GpColores.Texto, modifier = Modifier.weight(1f))
-                        if (trazos.isNotEmpty()) {
-                            TextButton(onClick = { trazos.clear(); trazoActual.clear() }) {
-                                Text("Borrar firma", color = GpColores.Rojo)
-                            }
+                GpCard {
+                    Text(dest.clienteNombre, style = GpType.subheading, color = GpColor.Foreground)
+                    val unidades = unidadesDe(dest)
+                    Text((if (unidades > 0) "${cantidadTexto(unidades)} unidades · " else "") + Formato.kg(dest.pesoKg),
+                        style = GpType.bodySm, color = GpColor.MutedForeground, modifier = Modifier.padding(top = GpSpace.xs))
+                    llegadaMs.value?.let {
+                        Row(Modifier.padding(top = GpSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.lucide_circle_check), null, tint = GpColor.Success, modifier = Modifier.size(14.dp))
+                            Text("Llegada registrada a las ${Formato.hora(it)}", style = GpType.bodySm, color = GpColor.Success,
+                                modifier = Modifier.padding(start = GpSpace.xs))
                         }
                     }
-                    AreaFirma()
                 }
-
-                Seccion(
-                    3, "Observaciones",
-                    completa = observaciones.value.isNotBlank(),
-                    requisito = false
-                ) {
-                    OutlinedTextField(
-                        value = observaciones.value, onValueChange = { observaciones.value = it.take(500) },
-                        placeholder = { Text("Ej.: faltó un saco, el cliente no se encontraba…", color = GpColores.TextoSecundario) },
-                        supportingText = { Text("${observaciones.value.length}/500", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
-                        minLines = 3, shape = RoundedCornerShape(12.dp), colors = coloresCampo(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Seccion(R.drawable.lucide_user, "Datos del receptor") {
+                    Text("Nombre de quien recibe", style = GpType.label, color = GpColor.MutedForeground)
+                    CampoTexto(receptor.value, { receptor.value = it.take(120) }, "Ingrese el nombre completo", "Nombre de quien recibe",
+                        Modifier.padding(top = 6.dp), error = faltaReceptor,
+                        teclado = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done))
+                    if (faltaReceptor) Falta("Escribe el nombre de quien recibe.")
+                }
+                val fotos = evidencias.filter { it.tipo != TipoEvidencia.FIRMA }
+                Seccion(R.drawable.lucide_camera, "Evidencias", "${fotos.size} ${if (fotos.size == 1) "foto" else "fotos"}") { Evidencias(fotos) }
+                Seccion(R.drawable.lucide_message_circle, "Observaciones", "Opcional") {
+                    CampoTexto(observaciones.value, { observaciones.value = it.take(500) }, "Agregar alguna incidencia...", "Observaciones",
+                        radio = GpRadius.md, lineasMin = 2, teclado = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                }
+                Seccion(R.drawable.lucide_signature, "Firma de conformidad") {
+                    CuadroFirma(faltaFirma) { foco.clearFocus(); firmando = true }
+                    if (faltaFirma) Falta("Falta la firma de quien recibe.")
                 }
             }
-            BarraConfirmar(faltante)
-        }
-    }
-
-    /** Tarjeta numerada; el número pasa a una marca verde cuando el paso está completo. */
-    @Composable
-    private fun Seccion(
-        numero: Int,
-        titulo: String,
-        completa: Boolean,
-        requisito: Boolean? = null,
-        contenido: @Composable ColumnScope.() -> Unit
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = GpColores.Superficie),
-            border = BorderStroke(1.dp, GpColores.Borde)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(28.dp).background(if (completa) GpColores.Verde else GpColores.Contenedor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (completa) "✓" else "$numero",
-                            fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = if (completa) Color.White else GpColores.Petroleo
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(titulo, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = GpColores.Texto, modifier = Modifier.weight(1f))
-                    when (requisito) {
-                        true -> Etiqueta("Obligatorio", GpColores.Ambar, GpColores.AmbarFondo)
-                        false -> Etiqueta("Opcional", GpColores.Neutro, GpColores.NeutroFondo)
-                        null -> Unit
-                    }
-                }
-                contenido()
+            Box(Modifier.background(GpColor.Background).padding(horizontal = GpSpace.gutter, vertical = GpSpace.md)) {
+                GpButton(if (guardando.value) "Guardando con tu ubicación…" else "Confirmar entrega", {
+                    foco.clearFocus()
+                    if (receptor.value.isBlank() || trazos.isEmpty()) {
+                        revisar.value = true
+                        Toast.makeText(this@EntregaActivity,
+                            if (receptor.value.isBlank()) "Escribe el nombre de quien recibe" else "Falta la firma de quien recibe", Toast.LENGTH_SHORT).show()
+                    } else confirmar()
+                }, size = GpButtonSize.Lg, icon = R.drawable.lucide_circle_check, loading = guardando.value, fullWidth = true)
             }
         }
+        if (firmando) HojaFirma { firmando = false }
     }
 
     @Composable
-    private fun EvidenciaFotografica(fotos: List<EvidenciaRegistrada>) {
-        val vistaPrevia = remember { mutableStateOf<EvidenciaRegistrada?>(null) }
-        val forma = RoundedCornerShape(14.dp)
-        if (fotos.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(fotos, key = { it.id }) { foto ->
-                    FotoEnPantalla(
-                        foto, 256, ContentScale.Crop, null,
-                        Modifier.size(96.dp).clip(forma).background(GpColores.Contenedor)
-                            .clickable(role = Role.Button, onClickLabel = "Ver fotografía") {
-                                vistaPrevia.value = foto
-                            }
-                    )
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(forma)
-                .background(GpColores.Contenedor).border(1.dp, GpColores.Borde, forma)
-                .clickable(role = Role.Button) { tomarFoto(TipoEvidencia.FOTO_PRODUCTO) }
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(painterResource(R.drawable.lucide_camera), null, tint = GpColores.Petroleo)
-            Text(if (fotos.isEmpty()) "Tomar foto" else "Agregar foto", color = GpColores.Texto)
-        }
+    private fun Falta(texto: String) =
+        Text(texto, style = GpType.caption, color = GpColor.Danger, modifier = Modifier.padding(top = 6.dp))
 
-        vistaPrevia.value?.let { foto ->
-            Dialog(onDismissRequest = { vistaPrevia.value = null }) {
-                Surface(shape = forma) {
-                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        FotoEnPantalla(foto, 1280, ContentScale.Fit, "Vista previa de la evidencia",
-                            Modifier.fillMaxWidth().height(300.dp))
-                        TextButton(onClick = { vistaPrevia.value = null }) { Text("Cerrar") }
-                    }
-                }
+    @Composable
+    private fun Seccion(@DrawableRes icono: Int, titulo: String, detalle: String? = null, contenido: @Composable ColumnScope.() -> Unit) {
+        GpCard {
+            Row(Modifier.padding(bottom = GpSpace.md), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(icono), null, tint = GpColor.Foreground, modifier = Modifier.size(16.dp))
+                Text(titulo, style = GpType.subheading, color = GpColor.Foreground, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                if (detalle != null) Text(detalle, style = GpType.caption, color = GpColor.MutedForeground)
             }
+            contenido()
         }
     }
 
+    /** Tres por fila; el último cuadro siempre es para agregar otra foto. */
     @Composable
-    private fun FotoEnPantalla(
-        foto: EvidenciaRegistrada,
-        maxPx: Int,
-        escala: ContentScale,
-        descripcion: String?,
-        modifier: Modifier
-    ) {
-        val vista = produceState<Bitmap?>(null, foto.rutaArchivo, maxPx) {
-            value = withContext(Dispatchers.IO) {
-                val archivo = File(foto.rutaArchivo)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(archivo)) { decoder, info, _ ->
-                            val dimension = maxOf(info.size.width, info.size.height)
-                            decoder.setTargetSampleSize(maxOf(1, (dimension + maxPx - 1) / maxPx))
+    private fun Evidencias(fotos: List<EvidenciaRegistrada>) {
+        var ampliada by remember { mutableStateOf<String?>(null) }
+        val forma = RoundedCornerShape(GpRadius.lg)
+        Column(verticalArrangement = Arrangement.spacedBy(GpSpace.sm)) {
+            (fotos.map { it.rutaArchivo } + listOf<String?>(null)).chunked(3).forEach { fila ->
+                Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.sm)) {
+                    fila.forEach { ruta ->
+                        val cuadro = Modifier.weight(1f).aspectRatio(1f).clip(forma)
+                        if (ruta != null) FotoEnPantalla(ruta, 384, ContentScale.Crop, "Ver fotografía",
+                            cuadro.background(GpColor.Muted).clickable(role = Role.Button) { ampliada = ruta })
+                        else Column(
+                            cuadro.border(1.dp, GpColor.BorderStrong, forma)
+                                .clickable(role = Role.Button, enabled = !guardando.value) { tomarFoto(TipoEvidencia.FOTO_PRODUCTO) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+                        ) {
+                            Icon(painterResource(R.drawable.lucide_camera), null, tint = GpColor.Foreground, modifier = Modifier.size(20.dp))
+                            Text("Agregar foto", style = GpType.caption, color = GpColor.Foreground, maxLines = 1)
                         }
-                    } else {
-                        val opciones = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(archivo.path, opciones)
-                        val dimension = maxOf(opciones.outWidth, opciones.outHeight)
-                        var muestra = 1
-                        while (dimension / muestra > maxPx) muestra *= 2
-                        BitmapFactory.decodeFile(archivo.path, BitmapFactory.Options().apply { inSampleSize = muestra })
                     }
-                } catch (e: java.io.IOException) {
-                    null
+                    repeat(3 - fila.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
-        val imagen = vista.value
-        if (imagen != null) {
-            Image(imagen.asImageBitmap(), descripcion, modifier, contentScale = escala)
-        } else {
-            Box(modifier, contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.lucide_camera), descripcion, tint = GpColores.TextoSecundario)
+        ampliada?.let { VisorFoto(it) { ampliada = null } }
+    }
+
+    @Composable
+    private fun CuadroFirma(falta: Boolean, alPulsar: () -> Unit) {
+        val forma = RoundedCornerShape(GpRadius.md)
+        val firmada = trazos.isNotEmpty()
+        Box(
+            Modifier.fillMaxWidth().height(110.dp).clip(forma).background(GpColor.Surface)
+                .border(1.dp, if (falta) GpColor.Danger else GpColor.BorderStrong, forma)
+                .clickable(role = Role.Button, enabled = !guardando.value, onClickLabel = if (firmada) "Cambiar la firma" else "Firmar", onClick = alPulsar)
+                .semantics { contentDescription = if (firmada) "Firma registrada" else "Toque para firmar" },
+            contentAlignment = Alignment.Center
+        ) {
+            if (firmada) {
+                Canvas(Modifier.fillMaxSize().padding(GpSpace.sm)) {
+                    val tam = tamanoFirma.value
+                    if (tam.width == 0 || tam.height == 0) return@Canvas
+                    val f = minOf(size.width / tam.width, size.height / tam.height)
+                    translate((size.width - tam.width * f) / 2, (size.height - tam.height * f) / 2) {
+                        scale(f, Offset.Zero) { trazos.forEach { dibujarTrazo(it) } }
+                    }
+                }
+                Text("Toque para cambiarla", style = GpType.caption, color = GpColor.MutedForeground,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(GpSpace.sm))
+            } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(painterResource(R.drawable.lucide_signature), null, tint = GpColor.Foreground, modifier = Modifier.size(24.dp))
+                Text("Toque para firmar", style = GpType.bodySm, color = GpColor.MutedForeground)
+            }
+        }
+    }
+
+    /** Ventana amplia para firmar con el dedo, sin que la pantalla se desplace. Cancelar deja la firma anterior. */
+    @Composable
+    private fun HojaFirma(alCerrar: () -> Unit) {
+        val anterior = remember { trazos.toList() }
+        val cancelar = { trazos.clear(); trazos.addAll(anterior); trazoActual.clear(); alCerrar() }
+        Dialog(onDismissRequest = cancelar, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            Column(Modifier.fillMaxWidth().padding(GpSpace.gutter).background(GpColor.Surface, RoundedCornerShape(GpRadius.xl)).padding(GpSpace.lg)) {
+                Text("Firma de conformidad", style = GpType.title, color = GpColor.Foreground)
+                Text(receptor.value.trim().ifBlank { "Firma de quien recibe el pedido" }, style = GpType.caption, color = GpColor.MutedForeground,
+                    modifier = Modifier.padding(bottom = GpSpace.md))
+                AreaFirma()
+                GpButton("Borrar firma", { trazos.clear(); trazoActual.clear() }, variant = GpButtonVariant.Ghost,
+                    enabled = trazos.isNotEmpty(), fullWidth = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.sm)) {
+                    GpButton("Cancelar", cancelar, Modifier.weight(1f), variant = GpButtonVariant.Outline, fullWidth = true)
+                    GpButton("Listo", alCerrar, Modifier.weight(1f), enabled = trazos.isNotEmpty(), fullWidth = true)
+                }
             }
         }
     }
 
     @Composable
     private fun AreaFirma() {
-        val forma = RoundedCornerShape(12.dp)
+        val forma = RoundedCornerShape(GpRadius.md)
         Box(
-            Modifier.fillMaxWidth().height(180.dp)
-                .clip(forma)
-                .background(Color.White, forma)
-                .border(1.dp, GpColores.PetroleoClaro.copy(alpha = .35f), forma)
+            Modifier.fillMaxWidth().height(240.dp).clip(forma).background(GpColor.Surface).border(1.dp, GpColor.BorderStrong, forma)
+                .semantics { contentDescription = "Área de firma" }
                 .onSizeChanged { tamanoFirma.value = it }
                 .pointerInput(Unit) {
                     detectDragGestures(
@@ -412,53 +383,23 @@ class EntregaActivity : AppCompatActivity() {
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 // Línea guía: solo se ve en pantalla, no se guarda en la imagen de la firma
-                val y = size.height * .74f
-                drawLine(GpColores.Borde, Offset(24.dp.toPx(), y), Offset(size.width - 24.dp.toPx(), y), strokeWidth = 2.dp.toPx())
-                (trazos + listOf(trazoActual.toList())).forEach { puntos ->
-                    if (puntos.size < 2) return@forEach
-                    val path = Path().apply {
-                        moveTo(puntos.first().x, puntos.first().y)
-                        puntos.drop(1).forEach { lineTo(it.x, it.y) }
-                    }
-                    drawPath(path, Color(0xFF0F172A), style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
+                val y = size.height * .78f
+                drawLine(GpColor.Border, Offset(24.dp.toPx(), y), Offset(size.width - 24.dp.toPx(), y), strokeWidth = 2.dp.toPx())
+                (trazos + listOf(trazoActual.toList())).forEach { dibujarTrazo(it) }
             }
-            if (trazos.isEmpty() && trazoActual.isEmpty()) {
-                Text("✕  Firme sobre la línea", color = GpColores.TextoSecundario, fontSize = 14.sp,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 52.dp))
-            }
+            if (trazos.isEmpty() && trazoActual.isEmpty()) Text("Firme sobre la línea", style = GpType.bodySm, color = GpColor.MutedForeground,
+                modifier = Modifier.align(Alignment.Center))
         }
     }
 
-    /** Barra fija inferior: el botón siempre queda a la vista, aunque la pantalla sea larga. */
-    @Composable
-    private fun BarraConfirmar(faltante: String?) {
-        Surface(color = GpColores.Superficie, shadowElevation = 10.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (faltante != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(GpColores.Ambar, CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text(faltante, fontSize = 13.sp, color = GpColores.TextoSecundario)
-                    }
-                }
-                BotonPrincipal(if (guardando.value) "Guardando…" else "Confirmar entrega",
-                    habilitado = faltante == null && !guardando.value) { confirmar() }
-            }
+    private fun DrawScope.dibujarTrazo(puntos: List<Offset>) {
+        if (puntos.size < 2) return
+        val path = Path().apply {
+            moveTo(puntos.first().x, puntos.first().y)
+            puntos.drop(1).forEach { lineTo(it.x, it.y) }
         }
+        drawPath(path, GpColor.Foreground, style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-
-    @Composable
-    private fun coloresCampo() = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = GpColores.Petroleo,
-        unfocusedBorderColor = GpColores.Borde,
-        focusedLabelColor = GpColores.Petroleo,
-        focusedContainerColor = Color.White,
-        unfocusedContainerColor = Color.White
-    )
 
     /** Dibuja la firma en un PNG con fondo blanco. */
     private fun guardarFirma(directorio: File, tam: IntSize, firma: List<List<Offset>>): File {
@@ -494,14 +435,18 @@ class EntregaActivity : AppCompatActivity() {
         val firma = trazos.toList()
         val dimensiones = tamanoFirma.value
         if (guardando.value || nombre.isBlank() || firma.isEmpty()) return
+        UbicacionEntrega.impedimento(this)?.let { return Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         guardando.value = true
         io.execute {
             try {
+                // Primero la ubicación: es la del momento en que se tocó Confirmar
+                val ubicacion = UbicacionEntrega.tomar(applicationContext)
                 val archivo = guardarFirma(registro.directorioEvidencias(d.id, dest.id), dimensiones, firma)
                 val evidencia = registro.registrarEvidencia(d.id, dest.id, TipoEvidencia.FIRMA, archivo)
-                registro.registrarEntrega(d.id, dest, ResultadoEntrega.COMPLETA, nombre, notas, evidencia.id)
+                registro.registrarEntrega(d.id, dest, ResultadoEntrega.COMPLETA, nombre, notas, evidencia.id, ubicacion)
                 runOnUiThread {
-                    Toast.makeText(this, "Entrega registrada", Toast.LENGTH_SHORT).show()
+                    if (isDestroyed) return@runOnUiThread
+                    DestinoActivity.abrir(this, dest.id)
                     finish()
                 }
                 runCatching { GPSSyncClient(applicationContext).vaciarPendientes() }

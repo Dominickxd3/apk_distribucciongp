@@ -1,8 +1,9 @@
 package com.grupopecuario.gpscamiones.ui.gp
 
-import androidx.compose.foundation.Image
 import android.content.Context
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,35 +17,47 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.grupopecuario.gpscamiones.MainActivity
 import com.grupopecuario.gpscamiones.R
+import com.grupopecuario.gpscamiones.checklist.SupervisionActivity
+import com.grupopecuario.gpscamiones.checklist.accesoChecklist
+import com.grupopecuario.gpscamiones.checklist.puedeSupervisar
 import com.grupopecuario.gpscamiones.despacho.EstadoDespacho
 import com.grupopecuario.gpscamiones.despacho.OrigenDespacho
 import com.grupopecuario.gpscamiones.despacho.ResumenDespacho
 import com.grupopecuario.gpscamiones.ui.ds.GpAlert
 import com.grupopecuario.gpscamiones.ui.ds.GpBadge
 import com.grupopecuario.gpscamiones.ui.ds.GpBadgeVariant
+import com.grupopecuario.gpscamiones.ui.ds.GpBottomSheet
 import com.grupopecuario.gpscamiones.ui.ds.GpButton
+import com.grupopecuario.gpscamiones.ui.ds.GpButtonVariant
 import com.grupopecuario.gpscamiones.ui.ds.GpCard
 import com.grupopecuario.gpscamiones.ui.ds.GpColor
 import com.grupopecuario.gpscamiones.ui.ds.GpEmptyState
 import com.grupopecuario.gpscamiones.ui.ds.GpIconBox
 import com.grupopecuario.gpscamiones.ui.ds.GpIconButton
+import com.grupopecuario.gpscamiones.ui.ds.GpRadius
 import com.grupopecuario.gpscamiones.ui.ds.GpKeyValue
 import com.grupopecuario.gpscamiones.ui.ds.GpProgress
-import com.grupopecuario.gpscamiones.ui.ds.GpRadius
 import com.grupopecuario.gpscamiones.ui.ds.GpSectionHeader
 import com.grupopecuario.gpscamiones.ui.ds.GpSeparator
 import com.grupopecuario.gpscamiones.ui.ds.GpSpace
@@ -66,14 +79,16 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
             BarraSuperior(datos.notificacionesSinLeer)
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(GpSpace.gutter),
-                verticalArrangement = Arrangement.spacedBy(GpSpace.lg)
+                verticalArrangement = Arrangement.spacedBy(GpSpace.md)
             ) {
-                Column {
-                    Text("Mi jornada", style = GpType.display, color = GpColor.Foreground)
-                    Text(Formato.fechaLarga(), style = GpType.caption, color = GpColor.MutedForeground)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mi jornada", style = GpType.display, color = GpColor.Foreground)
+                        Text(Formato.fechaLarga(), style = GpType.caption, color = GpColor.MutedForeground)
+                    }
+                    EstadoGps(datos)
                 }
                 TarjetaVehiculo(datos)
-
                 if (!datos.seguimientoActivo) {
                     GpAlert(
                         datos.motivoGpsInactivo ?: "Seguimiento GPS inactivo",
@@ -82,15 +97,7 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
                         action = { GpButton("Activar seguimiento", { principal?.solicitarInicioSeguimiento() }, fullWidth = true) }
                     )
                 }
-                if (datos.alertasSinResponder > 0) {
-                    val n = datos.alertasSinResponder
-                    GpAlert(
-                        if (n == 1) "1 alerta por responder" else "$n alertas por responder",
-                        description = "Indique el motivo de la parada cuando sea seguro hacerlo.",
-                        tone = GpTone.Warning, icon = R.drawable.lucide_bell,
-                        onClick = { principal?.irAAlertas() }
-                    )
-                }
+                Acciones(datos)
                 Despacho(datos)
             }
         }
@@ -106,65 +113,119 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = GpSpace.gutter, end = GpSpace.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(painterResource(R.drawable.logo_gp), "Grupo Pecuario", modifier = Modifier.size(36.dp))
+                Box(Modifier.size(36.dp).background(GpColor.Foreground, RoundedCornerShape(GpRadius.md)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.lucide_truck), null, tint = GpColor.Surface, modifier = Modifier.size(20.dp))
+                }
                 Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
                     Text("GP Rutas", style = GpType.subheading, color = GpColor.Foreground, maxLines = 1)
                     Text("Grupo Pecuario", style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1)
                 }
-                GpIconButton(R.drawable.lucide_bell, "Notificaciones", { NotificacionesActivity.abrir(ctx) }, badge = sinLeer)
+                GpIconButton(R.drawable.lucide_bell, "Notificaciones", { NotificacionesActivity.abrir(ctx) },
+                    variant = GpButtonVariant.Ghost, badge = sinLeer)
             }
             GpSeparator()
         }
     }
 
+    /** Tarjeta con la placa y el horario; al tocarla se ve quién sale y el estado del envío. */
     @Composable
     private fun TarjetaVehiculo(datos: EstadoOperativo) {
         val asignado = datos.placa.isNotBlank()
-        val accion: (() -> Unit)? = if (!datos.seguimientoActivo) ({ principal?.solicitarInicioSeguimiento() }) else null
-        GpCard(onClick = accion) {
+        val programacion = (datos.despacho as? EstadoDespacho.Disponible)?.despacho?.programacion
+        var verDetalle by remember { mutableStateOf(false) }
+        GpCard(onClick = { verDetalle = true }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Vehículo asignado", style = GpType.caption, color = GpColor.MutedForeground)
-                    Text(
-                        if (asignado) datos.placa else "Sin asignar",
-                        style = GpType.metric, color = GpColor.Foreground,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)
-                    )
-                    EstadoEnvio(datos)
+                    Text(if (asignado) datos.placa else "Sin asignar", style = GpType.metric, color = GpColor.Foreground,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Icon(painterResource(R.drawable.lucide_truck), null, tint = GpColor.Foreground, modifier = Modifier.size(28.dp))
+                GpIconBox(R.drawable.lucide_truck, tone = GpTone.Neutral, size = 44.dp)
             }
-            if (!asignado) {
-                Text(
-                    "Comuníquese con Distribución para que asignen un camión a este celular.",
-                    style = GpType.caption, color = GpColor.MutedForeground, modifier = Modifier.padding(top = GpSpace.sm)
-                )
+            GpSeparator(Modifier.padding(vertical = GpSpace.md))
+            if (!asignado) Text("Comuníquese con Distribución para que asignen un camión a este celular.", style = GpType.caption, color = GpColor.MutedForeground)
+            else Row {
+                Column(Modifier.weight(1f)) {
+                    Text("Salida prevista", style = GpType.caption, color = GpColor.MutedForeground)
+                    Text(programacion?.salida ?: "Por definir", style = GpType.heading, color = GpColor.Foreground)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Retorno previsto", style = GpType.caption, color = GpColor.MutedForeground)
+                    Text(programacion?.retorno ?: "Por definir", style = GpType.heading, color = GpColor.Foreground)
+                }
+            }
+        }
+        if (verDetalle) GpBottomSheet({ verDetalle = false }, if (asignado) datos.placa else "Vehículo") {
+            GpKeyValue("Chofer programado", programacion?.chofer?.ifBlank { null } ?: "Sin definir")
+            programacion?.auxiliar?.let { GpKeyValue("Auxiliar", it) }
+            GpKeyValue("Seguimiento GPS", if (datos.seguimientoActivo) "Activo" else datos.motivoGpsInactivo ?: "Inactivo")
+            GpKeyValue("Conexión", datos.conexion.texto)
+            GpKeyValue("Último envío", if (datos.ultimoEnvioMs > 0) Formato.hace(datos.ultimoEnvioMs) else "Sin envíos")
+            GpKeyValue("Por enviar", "${datos.pendientesEnvio}")
+        }
+    }
+
+    @Composable
+    private fun EstadoGps(datos: EstadoOperativo) {
+        val (texto, color) = when {
+            !datos.seguimientoActivo -> "GPS inactivo" to GpColor.Danger
+            datos.conexion == EstadoOperativo.Conexion.SIN_INTERNET -> "Sin internet" to GpColor.Warning
+            datos.conexion == EstadoOperativo.Conexion.ENVIO_DETENIDO -> "Envío detenido" to GpColor.Danger
+            else -> "GPS activo" to GpColor.Success
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GpStatusDot(color, size = 6.dp)
+            Text(texto, style = GpType.micro, color = color, modifier = Modifier.padding(start = 2.dp))
+        }
+    }
+
+    // ---------- Acciones pendientes ----------
+
+    /** Alertas y checklist en una sola tarjeta. Lo ya hecho sigue a la mano, pero no se cuenta. */
+    @Composable
+    private fun Acciones(datos: EstadoOperativo) {
+        val ctx = LocalContext.current
+        val checklist = accesoChecklist(datos.asignadoDesdeWeb)
+        val alertas = datos.alertasSinResponder
+        val pendientes = (if (alertas > 0) 1 else 0) + (if (checklist.pendiente && checklist.abrir != null) 1 else 0)
+        Column(verticalArrangement = Arrangement.spacedBy(GpSpace.sm)) {
+            GpSectionHeader(if (pendientes > 0) "Acciones pendientes" else "Acciones") {
+                if (pendientes > 0) GpBadge("$pendientes ${if (pendientes == 1) "pendiente" else "pendientes"}", GpBadgeVariant.Warning)
+            }
+            GpCard(contentPadding = PaddingValues(0.dp)) {
+                if (alertas > 0) {
+                    FilaAccion(R.drawable.lucide_bell, if (alertas == 1) "Alerta de parada" else "Alertas de parada",
+                        "Responder cuando sea seguro", true, alertas) { principal?.irAAlertas() }
+                    GpSeparator()
+                }
+                FilaAccion(R.drawable.lucide_clipboard_list, "Checklist pre-uso", checklist.detalle,
+                    checklist.pendiente && checklist.abrir != null, alPulsar = checklist.abrir)
+                if (puedeSupervisar()) {
+                    GpSeparator()
+                    FilaAccion(R.drawable.lucide_shield_check, "Conformidad de checklists", "Revisar y firmar", false) { SupervisionActivity.abrir(ctx) }
+                }
             }
         }
     }
 
-    /** Estado del GPS y del último envío a la web, en una línea discreta. */
     @Composable
-    private fun EstadoEnvio(datos: EstadoOperativo) {
-        val (color, estado) = when {
-            !datos.seguimientoActivo -> GpColor.Danger to (datos.motivoGpsInactivo ?: "Seguimiento GPS inactivo")
-            datos.conexion == EstadoOperativo.Conexion.SIN_INTERNET -> GpColor.Warning to "Sin internet"
-            datos.conexion == EstadoOperativo.Conexion.ENVIO_DETENIDO -> GpColor.Danger to "Envío detenido"
-            else -> GpColor.Success to "GPS activo"
-        }
-        val detalle = when {
-            !datos.seguimientoActivo -> "toca para activar"
-            datos.conexion != EstadoOperativo.Conexion.CONECTADO && datos.pendientesEnvio > 0 -> "${datos.pendientesEnvio} por enviar"
-            datos.ultimoEnvioMs > 0 -> "enviado ${Formato.hace(datos.ultimoEnvioMs)}"
-            else -> null
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GpStatusDot(color, pulse = color == GpColor.Success, size = 6.dp)
-            Text(
-                if (detalle != null) "$estado · $detalle" else estado,
-                style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp)
-            )
+    private fun FilaAccion(@DrawableRes icono: Int, titulo: String, detalle: String, pendiente: Boolean, cantidad: Int = 0, alPulsar: (() -> Unit)?) {
+        Row(
+            Modifier.fillMaxWidth().then(if (alPulsar != null) Modifier.clickable(role = Role.Button, onClick = alPulsar) else Modifier)
+                .heightIn(min = 64.dp).padding(horizontal = GpSpace.md, vertical = GpSpace.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GpIconBox(icono, tone = if (pendiente) GpTone.Warning else GpTone.Neutral, size = 36.dp)
+            Column(Modifier.weight(1f).padding(horizontal = GpSpace.md)) {
+                Text(titulo, style = GpType.subheading, color = GpColor.Foreground)
+                Text(detalle, style = GpType.caption, color = GpColor.MutedForeground)
+            }
+            if (cantidad > 0) Box(
+                Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).background(GpColor.WarningBg, CircleShape).padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("$cantidad", style = GpType.micro, color = GpColor.Warning) }
+            if (alPulsar != null) Icon(painterResource(R.drawable.lucide_chevron_right), null, tint = GpColor.Foreground,
+                modifier = Modifier.padding(start = GpSpace.sm).size(18.dp))
         }
     }
 
@@ -176,12 +237,14 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
         val r = datos.resumen
         val (chip, variante) = when {
             d is EstadoDespacho.Error -> "Sin conexión" to GpBadgeVariant.Danger
-            d !is EstadoDespacho.Disponible || r == null -> "En espera" to GpBadgeVariant.Secondary
+            d !is EstadoDespacho.Disponible || r == null || r.clientes == 0 -> "En espera" to GpBadgeVariant.Secondary
             r.pendientes == 0 && r.clientes > 0 -> "Completado" to GpBadgeVariant.Success
             else -> "En curso" to GpBadgeVariant.Info
         }
+        val titulo = tituloDespacho((d as? EstadoDespacho.Disponible)?.despacho?.fecha)
+        val conPedidos = d is EstadoDespacho.Disponible && r != null && r.clientes > 0
         Column(verticalArrangement = Arrangement.spacedBy(GpSpace.sm)) {
-            GpSectionHeader("Despacho de hoy") { GpBadge(chip, variante, dot = true) }
+            if (!conPedidos) GpSectionHeader(titulo) { GpBadge(chip, variante) }
             when {
                 d is EstadoDespacho.SinVehiculo -> SinDespacho(
                     "Sin vehículo asignado",
@@ -193,7 +256,8 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
                         GpAlert("Datos de demostración", description = "No son reales. Solo para capacitación.",
                             tone = GpTone.Warning, icon = R.drawable.lucide_info)
                     }
-                    Avance(d.despacho.id, r)
+                    if (r.clientes > 0) Avance(titulo, d.despacho.numero ?: d.despacho.etiqueta, chip, variante, r)
+                    else SinDespacho("Aún no hay pedidos en tu camión", "Aparecerán aquí cuando Distribución los asigne en la web.")
                 }
                 else -> SinDespacho(
                     "Sin despacho asignado",
@@ -216,49 +280,61 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
                     GpSectionHeader("Próximo destino")
                     GpCard(onClick = { DestinoActivity.abrir(ctx, proximo.id) }) {
                         Row(verticalAlignment = Alignment.Top) {
-                            NumeroOrden(proximo.orden)
+                            NumeroOrden(proximo.orden, fondo = GpColor.Muted)
                             Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
                                 Text(proximo.clienteNombre, style = GpType.subheading, color = GpColor.Foreground,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                proximo.direccion?.let {
-                                    Text(it, style = GpType.caption, color = GpColor.MutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                val pedidos = proximo.pedidos.size
-                                if (pedidos > 0) {
-                                    Text("$pedidos ${if (pedidos == 1) "pedido" else "pedidos"} · ${Formato.kg(proximo.pesoKg)}",
-                                        style = GpType.caption, color = GpColor.MutedForeground, modifier = Modifier.padding(top = 2.dp))
-                                }
+                                Text(listOfNotNull(proximo.direccion, Formato.kg(proximo.pesoKg).takeIf { proximo.pesoKg > 0 }).joinToString(" · "),
+                                    style = GpType.caption, color = GpColor.MutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Spacer(Modifier.height(GpSpace.md))
-                        GpButton("Ver cliente", { DestinoActivity.abrir(ctx, proximo.id) }, icon = R.drawable.lucide_navigation, fullWidth = true)
+                        GpButton("Continuar reparto", { DestinoActivity.abrir(ctx, proximo.id) }, trailingIcon = R.drawable.lucide_arrow_right, fullWidth = true)
                     }
                 }
+            } else if (r.pendientes > 0) {
+                GpButton("Elegir un pedido", { principal?.irAMiRuta() }, icon = R.drawable.lucide_route, fullWidth = true)
             } else if (r.clientes > 0) {
-                GpAlert("Ruta completada", description = "Todos los clientes del despacho fueron atendidos.",
+                GpAlert("Ruta completada", description = "Todos los pedidos de tu camión están cerrados.",
                     tone = GpTone.Success, icon = R.drawable.lucide_circle_check, onClick = { principal?.irAMiRuta() })
             }
         }
     }
 
+    /** Un despacho guardado sin conexión puede ser de otro día: se dice cuál. */
+    private fun tituloDespacho(fecha: String?): String {
+        val dia = runCatching { java.time.LocalDate.parse(fecha) }.getOrNull() ?: return "Despacho de hoy"
+        return if (dia == java.time.LocalDate.now(java.time.ZoneId.of("America/Lima"))) "Despacho de hoy"
+        else "Despacho del %02d/%02d".format(dia.dayOfMonth, dia.monthValue)
+    }
+
     @Composable
-    private fun Avance(codigo: String, r: ResumenDespacho) {
-        GpCard {
+    private fun Avance(titulo: String, codigo: String, chip: String, variante: GpBadgeVariant, r: ResumenDespacho) {
+        GpCard(onClick = { principal?.irAMiRuta() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(codigo, style = GpType.numeric, color = GpColor.MutedForeground, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("${r.porcentajeAvance}%", style = GpType.numeric, color = GpColor.Foreground, modifier = Modifier.padding(start = GpSpace.sm))
+                Text(titulo, style = GpType.subheading, color = GpColor.Foreground, modifier = Modifier.weight(1f))
+                GpBadge(chip, variante)
             }
-            GpProgress(r.porcentajeAvance / 100f, Modifier.padding(top = GpSpace.sm, bottom = GpSpace.lg))
+            Text(codigo, style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            Row(Modifier.padding(top = GpSpace.sm), verticalAlignment = Alignment.CenterVertically) {
+                Text("${r.porcentajeAvance}%", style = GpType.heading, color = GpColor.Foreground, modifier = Modifier.weight(1f))
+                Text("${r.atendidos} de ${r.clientes} ${if (r.clientes == 1) "pedido atendido" else "pedidos atendidos"}",
+                    style = GpType.caption, color = GpColor.MutedForeground)
+            }
+            GpProgress(r.porcentajeAvance / 100f, Modifier.padding(top = 6.dp, bottom = GpSpace.md), color = GpColor.Success)
             Row {
-                GpStat("${r.clientes}", "Clientes", Modifier.weight(1f))
-                GpStat("${r.atendidos}", "Atendidos", Modifier.weight(1f))
-                GpStat("${r.pendientes}", "Pendientes", Modifier.weight(1f))
+                GpStat("${r.clientes}", "Pedidos", Modifier.weight(1f))
+                GpStat("${r.atendidos}", "Cerrados", Modifier.weight(1f), valueColor = GpColor.Success)
+                GpStat("${r.pendientes}", if (r.pendientes == 1) "Pendiente" else "Pendientes", Modifier.weight(1f))
             }
             if (r.cargaInicialKg > 0) {
                 GpSeparator(Modifier.padding(vertical = GpSpace.md))
-                GpKeyValue("Carga inicial", Formato.kg(r.cargaInicialKg))
-                GpKeyValue("Carga pendiente", Formato.kg(r.cargaPendienteKg))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Carga pendiente", style = GpType.caption, color = GpColor.MutedForeground, modifier = Modifier.weight(1f))
+                    Text("${Formato.kg(r.cargaPendienteKg).removeSuffix(" kg")} / ${Formato.kg(r.cargaInicialKg)}",
+                        style = GpType.numeric, color = GpColor.Foreground)
+                }
             }
         }
     }

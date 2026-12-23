@@ -146,6 +146,7 @@ class GPSLocationService : Service() {
             return
         }
         ultimoIntentoSyncMs = ahora
+        com.grupopecuario.gpscamiones.checklist.AvisosSupervisor.enSegundoPlano(this)
         val exec = syncExecutor ?: return
         if (exec.isShutdown) return
         exec.execute {
@@ -284,6 +285,7 @@ class GPSLocationService : Service() {
         }
         EstadoUbicacionMovil.registrar(this)
         programarSincronizacion(forzar = true)
+        com.grupopecuario.gpscamiones.operacion.EscuchaCambios.iniciar(this, "gps")
         ContextCompat.registerReceiver(
             this,
             cambiosUbicacion,
@@ -562,6 +564,7 @@ class GPSLocationService : Service() {
 
     override fun onDestroy() {
         unregisterReceiver(cambiosUbicacion)
+        com.grupopecuario.gpscamiones.operacion.EscuchaCambios.detener("gps")
         isServiceRunning = false
 
         if (seguimientoIniciado) {

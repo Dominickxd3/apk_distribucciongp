@@ -17,9 +17,8 @@ sealed class EstadoDespacho {
 /**
  * Fuente del despacho del día.
  *
- *  - Hoy la web solo envía la ruta asignada al celular (clientes en orden y sus
- *    coordenadas) dentro de /api/mobile/device/config. Se usa tal cual: sin pedidos
- *    ni guías hasta que exista el endpoint del despacho (ver docs/API_GP_RUTAS.md).
+ *  - /api/mobile/device/config trae el despacho confirmado en la web ("dispatch"):
+ *    chofer, horario, clientes y pedidos. Si no viene, se usa la ruta asignada ("route").
  *  - Los datos de demostración solo existen en la compilación debug y solo se usan
  *    si Sistemas los activa explícitamente. La compilación release no los contiene.
  */
@@ -41,6 +40,7 @@ class DespachoRepository private constructor(context: Context) {
         fun desdeConfiguracion(cfg: ConfiguracionOperativa, placaLocal: String): EstadoDespacho {
             val vehiculo = cfg.vehiculo
             if (!cfg.asignado || vehiculo == null) return EstadoDespacho.SinVehiculo
+            cfg.despacho?.let { return EstadoDespacho.Disponible(it) }
             val ruta = cfg.ruta ?: return EstadoDespacho.SinDespacho
             if (ruta.paradas.isEmpty()) return EstadoDespacho.SinDespacho
             return EstadoDespacho.Disponible(

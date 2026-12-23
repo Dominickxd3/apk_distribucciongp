@@ -90,11 +90,22 @@ class GPSSyncClient(context: Context) {
                 total += subidas
                 if (subidas == 0) break
             }
+            enviarDiagnosticoEquipo()
         } finally {
             vaciando.set(false)
+            // En su propio hilo: las fotos no deben retrasar las posiciones.
+            com.grupopecuario.gpscamiones.checklist.ChecklistEnvio.enSegundoPlano(appContext)
+            com.grupopecuario.gpscamiones.operacion.EntregaFotosEnvio.enSegundoPlano(appContext)
         }
         if (total > 0) Log.i("GPSCamiones", "Sincronización: $total registros confirmados por la web")
         return total
+    }
+
+    /** Al final y sin contar como registro: si falla no afecta a las posiciones. */
+    private fun enviarDiagnosticoEquipo() {
+        val cred = credenciales() ?: return
+        val url = OperacionRepository.urlBase(config) + "/api/mobile/device/diagnostics"
+        if (urlPermitida(url)) DiagnosticoEquipo.enviarSiToca(appContext, url, cred.token, database.contarPendientes())
     }
 
     internal fun sincronizarEstadosUbicacion(apagando: Boolean = false): Int {

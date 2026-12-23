@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
     private val actualizadorPeriodico = object : Runnable {
         override fun run() {
             refrescarPantallaActiva()
+            com.grupopecuario.gpscamiones.checklist.AvisosSupervisor.enSegundoPlano(this@MainActivity)
             handler.postDelayed(this, 10_000L)
         }
     }
@@ -179,6 +180,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         solicitarPermisoNotificaciones()
+        // El supervisor recibe avisos aunque su celular no tenga activo el seguimiento GPS.
+        if (com.grupopecuario.gpscamiones.checklist.AvisosSupervisor.aplica(this)) VigilanteGPS.programar(this)
         procesarIntentoAutoInicio(intent)
         exigirSesionIniciada()
         if (savedInstanceState == null && AuthManager.getInstance(this).isUserLoggedIn) {
@@ -312,6 +315,14 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNavigation.selectedItemId = R.id.menu_alertas
     }
 
+    companion object {
+        private const val EXTRA_VER_RUTA = "ver_ruta"
+        /** Vuelve a la lista de pedidos, sin importar desde qué pantalla se abrió el detalle. */
+        fun abrirMiRuta(context: android.content.Context) = context.startActivity(
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_VER_RUTA, true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
     fun irAMiRuta() {
         binding.bottomNavigation.selectedItemId = R.id.menu_ruta
     }
@@ -376,7 +387,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = LoginDialogFragment.newInstance(
             onSuccess = {
                 refrescarPantallaActiva()
-                adminFragment.actualizarDatos()
+                adminFragment.refrescar()
                 Toast.makeText(this, "Autenticación exitosa", Toast.LENGTH_SHORT).show()
             }
         )
@@ -390,6 +401,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun procesarIntentoAutoInicio(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_VER_RUTA, false) == true) {
+            intent.removeExtra(EXTRA_VER_RUTA)
+            irAMiRuta()
+        }
         val autoIniciar = intent?.getBooleanExtra("auto_iniciar", false) ?: false
         if (autoIniciar) {
             Log.i("GPSCamiones", "MainActivity abierta desde aviso de recuperación. Intentando auto-inicio.")
@@ -403,6 +418,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.grupopecuario.gpscamiones.operacion.EscuchaCambios.iniciar(this, "pantalla")
         handler.post(actualizadorPeriodico)
         try {
             red?.registerDefaultNetworkCallback(cambiosRed)
@@ -504,6 +520,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        com.grupopecuario.gpscamiones.operacion.EscuchaCambios.detener("pantalla")
         handler.removeCallbacks(actualizadorPeriodico)
         handler.removeCallbacks(refrescarPorCambio)
         cambioProgramado = false
@@ -516,11 +533,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refrescarPantallaActiva() {
         actualizarInsigniaAlertas()
-        when (val visible = activeFragment) {
-            is Refrescable -> visible.refrescar()
-            is DashboardFragment -> visible.actualizarDatos()
-            is AdminFragment -> visible.actualizarDatos()
-        }
+        (activeFragment as? Refrescable)?.refrescar()
     }
 
     // Verificación de Permisos

@@ -62,6 +62,37 @@ celulares nuevos a los que les asignas un camión.
 - Cada parada de la ruta se trata automáticamente como geocerca de entrega.
 - `thresholds` es opcional; si falta se usan los valores mostrados.
 
+### Pedidos del camión (`dispatch`, desde la app 1.13)
+
+```json
+"dispatch": {
+  "id": "2026-12-23-V5", "number": "OD-2026-0012", "date": "2026-12-23", "departure": "05:00", "returnTime": "15:00",
+  "driver": "Nombre del chofer", "assistant": null,
+  "stops": [
+    { "id": "ped-1", "clientId": 7, "name": "Cliente", "address": "Av. Uno 123, COMAS",
+      "latitude": null, "longitude": null,
+      "orders": [ { "id": 1, "number": "00001", "weightKg": 30.5,
+                    "products": [ { "name": "Pollo", "units": 10, "weightKg": 20 } ] } ] }
+  ]
+}
+```
+
+- Se envía apenas la web pone pedidos en el camión. `number`, `driver`, `departure`, `returnTime` y `assistant` son `null`
+  hasta que la orden se confirma. `dispatch: null` = no hay pedidos ni salida.
+- `id` no cambia al confirmar: con él se guarda qué pedidos se cerraron. Hay un `stop` por pedido.
+- Si el campo **no viene**, la web no pudo consultarlo y la app conserva el que tenía el mismo camión.
+- `stops` no lleva orden de visita: lo decide el chofer. El orden real queda en las llegadas y entregas.
+- `latitude` y `longitude` pueden ser `null`; la app navega con la dirección.
+- No incluye el DNI: el aviso del checklist compara el nombre.
+
+### Cambios en tiempo real
+
+`GET /api/mobile/device/changes?deviceId=<ANDROID_ID>&since=<cursor>` (con el token del celular)
+
+Queda abierta hasta 50 s y responde en cuanto la web cambia pedidos, camión o geocercas:
+`{ "cursor": "abc.12", "actualizar": true }`. Con `actualizar` la app vuelve a leer la configuración.
+La primera llamada va sin `since` y responde de inmediato.
+
 ## 2. Posiciones (ya existía, con dos cambios)
 
 `POST /api/mobile/positions/batch` — igual que antes, más:
@@ -147,6 +178,28 @@ CONFIRMADA | RECHAZADA | PARCIAL`, y que solo la evidencia la mueva a
 `CONFIRMADA`. El evento GPS sirve para detectar inconsistencias: una entrega
 confirmada en el ERP sin que el camión haya pasado por el cliente, o una parada
 larga en el cliente sin documento.
+
+### Diagnóstico del equipo (nuevo)
+
+`POST /api/mobile/device/diagnostics` — cada 5 minutos como mucho, después de subir
+las posiciones. Solo `timestamp` es obligatorio; lo que Android no deja leer **no se
+envía** y la web lo muestra como «No disponible».
+
+```json
+{
+  "timestamp": 1797883200000,
+  "batteryPercent": 78, "charging": false, "powerSaveMode": false, "batteryUnrestricted": true,
+  "gpsServiceRunning": true, "locationEnabled": true,
+  "preciseLocationGranted": true, "backgroundLocationGranted": true,
+  "accuracyMeters": 4.6, "connection": "DATOS_MOVILES", "pendingPositions": 0,
+  "storageFreeBytes": 41000000000, "storageTotalBytes": 128000000000,
+  "appVersionName": "1.7", "appVersionCode": 11
+}
+```
+
+- `connection`: `WIFI`, `DATOS_MOVILES` u `OTRA`.
+- Va por una petición propia (`DiagnosticoEquipo.kt`): si la web aún no tiene la ruta o
+  la tabla (script 031), se reintenta a los 30 minutos y las posiciones siguen normales.
 
 ### Tablas sugeridas (SQL Server)
 

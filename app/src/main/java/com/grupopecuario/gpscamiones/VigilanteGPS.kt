@@ -45,6 +45,10 @@ class VigilanteGPS : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACCION) return
+        if (com.grupopecuario.gpscamiones.checklist.AvisosSupervisor.aplica(context)) {
+            val pendiente = goAsync()
+            com.grupopecuario.gpscamiones.checklist.AvisosSupervisor.enSegundoPlano(context) { pendiente.finish() }
+        }
         val prefs = context.getSharedPreferences(GPSLocationService.PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(GPSLocationService.KEY_ENABLED, false)) return
         if (GPSLocationService.isServiceRunning) return

@@ -60,6 +60,7 @@ class ResponderParadaActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val registro by lazy { RegistroOperativo.getInstance(this) }
     private val parada = mutableStateOf<ParadaRegistrada?>(null)
+    private val clienteAjeno = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,7 +86,8 @@ class ResponderParadaActivity : AppCompatActivity() {
         val stopId = intent.getStringExtra(EXTRA_STOP_ID) ?: return finish()
         io.execute {
             val p = registro.parada(stopId)
-            runOnUiThread { if (p == null) finish() else parada.value = p }
+            val ajeno = registro.clienteAjeno(stopId)
+            runOnUiThread { clienteAjeno.value = ajeno; if (p == null) finish() else parada.value = p }
         }
     }
 
@@ -109,6 +111,10 @@ class ResponderParadaActivity : AppCompatActivity() {
                     else "El vehículo estuvo detenido ${Formato.duracion(p.duracionSegundos(ahora))}. Por favor, indique el motivo.",
                     fontSize = 16.sp
                 )
+                clienteAjeno.value?.let {
+                    com.grupopecuario.gpscamiones.ui.ds.GpAlert("Este cliente no está en tu despacho", description = it,
+                        tone = com.grupopecuario.gpscamiones.ui.ds.GpTone.Warning, icon = com.grupopecuario.gpscamiones.R.drawable.lucide_map_pin)
+                }
                 Tarjeta {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (p.finMs == null) "Tiempo detenido" else "Duración de la parada",

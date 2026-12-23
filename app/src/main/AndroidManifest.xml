@@ -66,6 +66,9 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity android:name=".checklist.ChecklistActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".checklist.SupervisionActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+
         <!-- GP Rutas: detalle del cliente, registro de entrega y respuesta a alertas -->
         <activity
             android:name=".ui.gp.DestinoActivity"

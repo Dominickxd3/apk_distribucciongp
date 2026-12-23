@@ -1,6 +1,7 @@
 package com.grupopecuario.gpscamiones.despacho
 
 import com.grupopecuario.gpscamiones.operacion.ConfiguracionOperativa
+import com.grupopecuario.gpscamiones.operacion.OperacionRepository
 import com.grupopecuario.gpscamiones.operacion.ParadaRuta
 import com.grupopecuario.gpscamiones.operacion.RutaAsignada
 import com.grupopecuario.gpscamiones.operacion.VehiculoAsignado
@@ -47,6 +48,49 @@ class CalculoDespachoTest {
         // Con una llegada registrada, ese cliente es el próximo (no el siguiente pendiente)
         assertEquals("D3", r.proximo?.id)
         assertEquals(EstadoDestino.PENDIENTE, CalculoDespacho.estados(despacho, avance)["D4"])
+    }
+
+    @Test
+    fun conOrdenLibreNoSeImponeElSiguiente() {
+        val libre = despacho.copy(ordenLibre = true)
+        assertNull(CalculoDespacho.resumen(libre, emptyMap()).proximo)
+        assertTrue(CalculoDespacho.estados(libre, emptyMap()).values.all { it == EstadoDestino.PENDIENTE })
+        // Donde registró su llegada, ese es el cliente en curso
+        assertEquals("D3", CalculoDespacho.resumen(libre, mapOf("D3" to AvanceDestino(1L, null))).proximo?.id)
+    }
+
+    @Test
+    fun avisaSiLaPersonaNoEsElChoferProgramado() {
+        val p = Programacion("José Pérez  Díaz", "Ana Ruiz", "05:00", null)
+        assertNull(p.avisoPara("JOSE PEREZ DIAZ"))
+        assertTrue("auxiliar" in p.avisoPara("Ana Ruiz")!!)
+        assertTrue("José Pérez" in p.avisoPara("Otra Persona")!!)
+    }
+
+    @Test
+    fun avisaCuandoCambianLosPedidosOLaSalida() {
+        val aviso = OperacionRepository.Companion::avisoDespacho
+        val d = despacho.copy(ordenLibre = true)
+        val menos = d.copy(destinos = d.destinos.drop(1))
+        assertNull(aviso(d, d))
+        assertNull(aviso(null, null))
+        assertTrue("${d.destinos.size} pedidos nuevos" in aviso(null, d)!!.first)
+        assertEquals("Pedido nuevo en tu camión", aviso(menos, d)!!.first)
+        assertEquals("Se quitó un pedido de tu camión", aviso(d, menos)!!.first)
+        assertTrue("Se quitaron" in aviso(d, null)!!.first)
+        assertEquals("Salida programada: 05:00", aviso(d, d.copy(programacion = Programacion("Chofer", null, "05:00", null)))!!.first)
+        // Otro día: lo de ayer sale solo y no se anuncia como retirado
+        assertNull(aviso(d, menos.copy(id = "otro-dia")))
+        // En otro camión todo es nuevo
+        assertTrue("nuevos" in aviso(d, d.copy(placa = "OTRA-1"))!!.first)
+    }
+
+    @Test
+    fun reintentaLaEscuchaSinInsistirDemasiado() {
+        val pausa = com.grupopecuario.gpscamiones.operacion.EscuchaCambios::pausaMs
+        assertEquals(3_000L, pausa(0, 0))
+        assertEquals(45_000L, pausa(500, 99))
+        assertEquals(300_000L, pausa(404, 0))
     }
 
     @Test

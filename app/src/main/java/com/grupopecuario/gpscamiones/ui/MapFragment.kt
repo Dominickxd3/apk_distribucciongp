@@ -423,15 +423,29 @@ class MapFragment : Fragment() {
                 despues.forEach { binding.listaDespues.addView(filaDespues(ctx, it)) }
                 habilitarDetalle(true)
             }
+            d is EstadoDespacho.Disponible && (e.resumen?.pendientes ?: 0) > 0 -> {
+                binding.icPanel.setImageResource(R.drawable.lucide_map_pin)
+                binding.icPanel.imageTintList = color(R.color.mapa_acento)
+                binding.tvPanelAntetitulo.visibility = View.VISIBLE
+                binding.tvPanelAntetitulo.text = d.despacho.etiqueta
+                binding.tvPanelTitulo.text = "${e.resumen?.pendientes} por entregar"
+                binding.icEstadoPanel.visibility = View.GONE
+                binding.tvPanelMensaje.visibility = View.VISIBLE
+                val sinUbicar = destinos.count { !it.tieneCoordenadas }
+                binding.tvPanelMensaje.text = "Elige el pedido en Mi ruta." +
+                    if (sinUbicar == 0) "" else " $sinUbicar sin ubicación en el mapa: usa su dirección."
+                binding.btnNavegar.visibility = View.GONE
+                habilitarDetalle(false)
+            }
             d is EstadoDespacho.Disponible && destinos.isNotEmpty() -> {
                 binding.icPanel.setImageResource(R.drawable.lucide_circle_check)
                 binding.icPanel.imageTintList = color(R.color.mapa_exito)
                 binding.tvPanelAntetitulo.visibility = View.VISIBLE
-                binding.tvPanelAntetitulo.text = "Despacho ${d.despacho.id}"
+                binding.tvPanelAntetitulo.text = d.despacho.etiqueta
                 binding.tvPanelTitulo.text = "Ruta completada"
                 binding.icEstadoPanel.visibility = View.GONE
                 binding.tvPanelMensaje.visibility = View.VISIBLE
-                binding.tvPanelMensaje.text = "Todos los clientes del despacho fueron atendidos."
+                binding.tvPanelMensaje.text = "Todos los pedidos de tu camión están cerrados."
                 binding.btnNavegar.visibility = View.GONE
                 habilitarDetalle(false)
             }
