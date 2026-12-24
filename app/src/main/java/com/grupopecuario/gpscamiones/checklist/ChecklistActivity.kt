@@ -574,7 +574,7 @@ class ChecklistActivity : AppCompatActivity() {
         }
     }
 
-    @Composable private fun PhotoStrip(paths:List<String>,onDelete:((String)->Unit)?=null) {
+    @Composable private fun PhotoStrip(paths:List<String>,onAdd:(()->Unit)?=null,onDelete:((String)->Unit)?=null) {
         var viewing by rememberSaveable { mutableStateOf<String?>(null) }
         if(paths.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -584,6 +584,13 @@ class ChecklistActivity : AppCompatActivity() {
                             .border(1.dp,GpColor.Border,RoundedCornerShape(9.dp)).clickable{viewing=path},
                             ContentScale.Crop,"Fotografía ${index+1}, tocar para ampliar")
                     }
+                }
+                if(onAdd!=null && paths.size<MAX_PHOTOS) Column(
+                    Modifier.size(76.dp).clip(RoundedCornerShape(9.dp)).border(1.dp,GpColor.BorderStrong,RoundedCornerShape(9.dp))
+                        .clickable(onClickLabel="Agregar otra foto",onClick=onAdd),
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp,Alignment.CenterVertically)) {
+                    Icon(painterResource(R.drawable.lucide_camera),null,Modifier.size(20.dp),tint=GpColor.Foreground)
+                    Text("Agregar\nfoto",style=GpType.caption,color=GpColor.Foreground,textAlign=TextAlign.Center)
                 }
             }
         }
@@ -719,7 +726,7 @@ class ChecklistActivity : AppCompatActivity() {
                         Text(if(r.photos.isNotEmpty())"${r.photos.size} de $MAX_PHOTOS fotos" else "Foto requerida",
                             style=GpType.caption,color=GpColor.MutedForeground)
                     }
-                    if(r.photos.isNotEmpty()) PhotoStrip(r.photos) { deletePhoto(item.number,it) }
+                    if(r.photos.isNotEmpty()) PhotoStrip(r.photos,onAdd={photo(item.number)}) { deletePhoto(item.number,it) }
                     if(r.answer==Answer.NO || r.risk) {
                         OutlinedButton(onClick={showIncident=true},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(9.dp),
                             border=BorderStroke(1.dp,GpColor.Border),colors=ButtonDefaults.outlinedButtonColors(contentColor=GpColor.Foreground)) {
