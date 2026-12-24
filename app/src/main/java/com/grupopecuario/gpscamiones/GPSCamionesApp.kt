@@ -16,6 +16,7 @@ class GPSCamionesApp : Application() {
             Log.e("GPSCamiones", "Error al inicializar MapLibre Native: ${e.message}", e)
         }
         com.grupopecuario.gpscamiones.notificaciones.StopAlertManager.crearCanales(this)
+        com.grupopecuario.gpscamiones.operacion.EnvioEnSegundoPlano.programar(this)
     }
 }
 

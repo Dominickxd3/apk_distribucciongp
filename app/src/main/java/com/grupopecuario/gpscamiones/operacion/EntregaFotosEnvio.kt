@@ -19,6 +19,7 @@ import kotlin.concurrent.thread
 /** Sube las fotos y la firma de cada entrega ya recibida por la web. La copia del celular no se borra. */
 object EntregaFotosEnvio {
     private val enviando = AtomicBoolean(false)
+    val ocupado: Boolean get() = enviando.get()
     @Volatile private var noAntesDe = 0L
     private val esperaPorFoto = ConcurrentHashMap<String, Long>()
 

@@ -390,7 +390,8 @@ class ChecklistActivity : AppCompatActivity() {
             confirmButton={TextButton(onClick={
                 showCloseConfirm=false
                 change(draft.copy(completedAt=System.currentTimeMillis()),finalizing=true)
-                if(error==null && draft.completedAt!=null) { finishedNotice=true; ChecklistEnvio.enSegundoPlano(this,forzar=true) }
+                if(error==null && draft.completedAt!=null) { finishedNotice=true; ChecklistEnvio.enSegundoPlano(this,forzar=true)
+                    com.grupopecuario.gpscamiones.operacion.EnvioEnSegundoPlano.programar(this) }
             }) {Text("Confirmar cierre",color=GpColor.Foreground)}})
     }
     @Composable private fun Initial(id: ChecklistIdentity) {

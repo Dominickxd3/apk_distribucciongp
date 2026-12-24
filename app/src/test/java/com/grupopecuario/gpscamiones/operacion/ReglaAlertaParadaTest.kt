@@ -5,8 +5,8 @@ import com.grupopecuario.gpscamiones.despacho.Despacho
 import com.grupopecuario.gpscamiones.despacho.Destino
 import com.grupopecuario.gpscamiones.despacho.OrigenDespacho
 import com.grupopecuario.gpscamiones.despacho.ResultadoEntrega
+import com.grupopecuario.gpscamiones.operacion.ReglaAlertaParada.Omision
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -30,27 +30,27 @@ class ReglaAlertaParadaTest {
     }
 
     @Test fun enClientePropioNoAvisaAunqueLaGeocercaTengaOtroNombre() =
-        assertNotNull(decidir(listOf(cerca("Mercado Central", -12.0))).omitir)
+        assertEquals(Omision.CLIENTE_DEL_DESPACHO, decidir(listOf(cerca("Mercado Central", -12.0))).omitir)
 
     @Test fun siSeCruzanLaPropiaYLaAjenaNoAvisa() =
-        assertNotNull(decidir(listOf(cerca("Otro cliente", -12.0009), cerca("Mercado Central", -12.0))).omitir)
+        assertEquals(Omision.CLIENTE_DEL_DESPACHO, decidir(listOf(cerca("Otro cliente", -12.0009), cerca("Mercado Central", -12.0))).omitir)
 
     @Test fun clientePropioYaEntregadoNoCuentaComoAjeno() {
         val d = despacho(propio, destino("b", "Falta", -12.5))
-        assertNotNull(decidir(listOf(cerca("X", -12.0)), d, mapOf("a" to AvanceDestino(1L, ResultadoEntrega.COMPLETA))).omitir)
+        assertEquals(Omision.CLIENTE_DEL_DESPACHO, decidir(listOf(cerca("X", -12.0)), d, mapOf("a" to AvanceDestino(1L, ResultadoEntrega.COMPLETA))).omitir)
     }
 
-    @Test fun enLaBaseNoAvisa() = assertNotNull(decidir(listOf(cerca("Sede", -12.3, TipoGeocerca.BASE))).omitir)
+    @Test fun enLaBaseNoAvisa() = assertEquals(Omision.BASE, decidir(listOf(cerca("Sede", -12.3, TipoGeocerca.BASE))).omitir)
 
     @Test fun sinUbicacionComparaPorNombreOLlegada() {
         val d = despacho(destino("a", "Avícola  Peña S.A.C.", null))
-        assertNotNull(decidir(listOf(cerca("AVICOLA PENA SAC".replace("SAC", "S A C"), -12.1)), d).omitir)
+        assertEquals(Omision.CLIENTE_DEL_DESPACHO, decidir(listOf(cerca("AVICOLA PENA SAC".replace("SAC", "S A C"), -12.1)), d).omitir)
         assertNull(decidir(listOf(cerca("Otro", -12.1)), d).omitir)
-        assertNotNull(decidir(listOf(cerca("Otro", -12.1)), d, mapOf("a" to AvanceDestino(1L, null))).omitir)
+        assertEquals(Omision.CLIENTE_DEL_DESPACHO, decidir(listOf(cerca("Otro", -12.1)), d, mapOf("a" to AvanceDestino(1L, null))).omitir)
     }
 
     @Test fun sinPedidosPendientesNoAvisa() {
-        assertNotNull(decidir(listOf(cerca("Otro", -12.1)), null).omitir)
-        assertNotNull(decidir(listOf(cerca("Otro", -12.1)), avance = mapOf("a" to AvanceDestino(1L, ResultadoEntrega.COMPLETA))).omitir)
+        assertEquals(Omision.SIN_DESPACHO, decidir(listOf(cerca("Otro", -12.1)), null).omitir)
+        assertEquals(Omision.TODO_ENTREGADO, decidir(listOf(cerca("Otro", -12.1)), avance = mapOf("a" to AvanceDestino(1L, ResultadoEntrega.COMPLETA))).omitir)
     }
 }

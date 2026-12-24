@@ -108,17 +108,21 @@ class OperacionTracker private constructor(context: Context) {
             is EventoCicloParada.AlertaCreada -> {
                 val decision = decidirAlerta()
                 if (decision.omitir != null) {
-                    // La parada se sigue registrando; solo no se pide el motivo.
+                    // No se pide el motivo, pero la web recibe la parada y la razón.
+                    registro.registrarAlertaOmitida(evento.stopId, evento.fechaMs, evento.segundosDetenido, decision.omitir.name)
+                    EnvioEnSegundoPlano.programar(appContext)
                     Log.i("GPSCamiones", "Parada prolongada sin alerta (${decision.omitir}): ${evento.stopId}")
                     return
                 }
                 registro.registrarAlerta(evento.stopId, evento.fechaMs, evento.segundosDetenido, decision.clienteAjeno)
                 StopAlertManager.mostrar(appContext, evento.stopId, decision.clienteAjeno)
+                EnvioEnSegundoPlano.programar(appContext)
                 Log.i("GPSCamiones", "Alerta de parada prolongada: ${evento.stopId}")
             }
             is EventoCicloParada.Finalizada -> {
                 registro.registrarFinParada(evento.stopId, evento.fechaMs, evento.duracionSegundos)
                 StopAlertManager.retirar(appContext, evento.stopId)
+                EnvioEnSegundoPlano.programar(appContext)
             }
         }
     }

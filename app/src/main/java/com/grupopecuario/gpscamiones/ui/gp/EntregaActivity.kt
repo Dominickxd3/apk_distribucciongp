@@ -444,6 +444,7 @@ class EntregaActivity : AppCompatActivity() {
                 val archivo = guardarFirma(registro.directorioEvidencias(d.id, dest.id), dimensiones, firma)
                 val evidencia = registro.registrarEvidencia(d.id, dest.id, TipoEvidencia.FIRMA, archivo)
                 registro.registrarEntrega(d.id, dest, ResultadoEntrega.COMPLETA, nombre, notas, evidencia.id, ubicacion)
+                com.grupopecuario.gpscamiones.operacion.EnvioEnSegundoPlano.programar(applicationContext)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     DestinoActivity.abrir(this, dest.id)

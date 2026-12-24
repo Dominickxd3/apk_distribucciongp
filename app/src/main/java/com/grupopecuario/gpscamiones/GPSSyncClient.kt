@@ -90,6 +90,11 @@ class GPSSyncClient(context: Context) {
                 total += subidas
                 if (subidas == 0) break
             }
+            for (lote in 0 until MAX_LOTES_POR_VACIADO) {
+                val subidas = sincronizarParadas()
+                total += subidas
+                if (subidas == 0) break
+            }
             enviarDiagnosticoEquipo()
         } finally {
             vaciando.set(false)
@@ -135,6 +140,20 @@ class GPSSyncClient(context: Context) {
         val confirmados = enviar(url, cred, body)?.distinct()?.filter { it in ids }.orEmpty()
         registro.confirmarEntregas(confirmados)
         return confirmados.size
+    }
+
+    /** Paradas de más de 10 minutos con su motivo. Se vuelven a enviar cuando terminan o se responden. */
+    private fun sincronizarParadas(): Int {
+        val registro = RegistroOperativo.getInstance(appContext)
+        val pendientes = registro.paradasPorEnviar(50)
+        if (pendientes.isEmpty()) return 0
+        val cred = credenciales() ?: return 0
+        val url = OperacionRepository.urlBase(config) + "/api/mobile/stops/batch"
+        if (!urlPermitida(url)) return 0
+        val confirmados = enviar(url, cred, JSONObject().put("stops", JSONArray(pendientes)), tolerarRutaNoPublicada = true).orEmpty().toSet()
+        val recibidas = pendientes.filter { it.getString("id") in confirmados }
+        registro.confirmarParadas(recibidas)
+        return recibidas.size
     }
 
     /** Sube un lote de posiciones. Devuelve cuántas confirmó la web (0 = nada más que hacer). */

@@ -44,6 +44,7 @@ object ChecklistEnvio {
     private const val ESPERA_CORTA_MS = 60_000L
     private const val ESPERA_LARGA_MS = 30 * 60_000L
     private val enviando = AtomicBoolean(false)
+    val ocupado: Boolean get() = enviando.get()
     @Volatile private var noAntesDe = 0L
     private val esperaPorArchivo = ConcurrentHashMap<String, Long>()
 
@@ -75,13 +76,18 @@ object ChecklistEnvio {
     }
     private class DetenerEnvio(val codigo: Int) : IOException("HTTP $codigo")
 
-    private fun enviarPendientes(app: Context) {
-        val ahora = System.currentTimeMillis()
-        val cerradas = ChecklistStore.carpeta(app).listFiles { f -> f.name.endsWith(".json") }.orEmpty()
-            .filter { (esperaPorArchivo[it.name] ?: 0L) <= ahora && !leerEstado(it).completo }
+    private fun cerradasSinEnviar(app: Context): List<Pair<File, JSONObject>> =
+        ChecklistStore.carpeta(app).listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+            .filter { !leerEstado(it).completo }
             .sortedBy { it.lastModified() }
             .mapNotNull { f -> runCatching { JSONObject(AtomicFile(f).readFully().toString(Charsets.UTF_8)) }.getOrNull()
                 ?.takeIf { it.optLong("completedAt") > 0 }?.let { f to it } }
+
+    fun hayPendientes(app: Context): Boolean = !app.packageName.endsWith(".piloto") && cerradasSinEnviar(app).isNotEmpty()
+
+    private fun enviarPendientes(app: Context) {
+        val ahora = System.currentTimeMillis()
+        val cerradas = cerradasSinEnviar(app).filter { (f, _) -> (esperaPorArchivo[f.name] ?: 0L) <= ahora }
         if (cerradas.isEmpty()) return
         val session = AuthManager.getInstance(app).getCurrentSession()
         val token = session.token

@@ -113,9 +113,7 @@ class InicioFragment : PantallaGp<EstadoOperativo>() {
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = GpSpace.gutter, end = GpSpace.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(36.dp).background(GpColor.Foreground, RoundedCornerShape(GpRadius.md)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.lucide_truck), null, tint = GpColor.Surface, modifier = Modifier.size(20.dp))
-                }
+                androidx.compose.foundation.Image(painterResource(R.drawable.logo_gp), null, modifier = Modifier.size(40.dp))
                 Column(Modifier.weight(1f).padding(start = GpSpace.md)) {
                     Text("GP Rutas", style = GpType.subheading, color = GpColor.Foreground, maxLines = 1)
                     Text("Grupo Pecuario", style = GpType.caption, color = GpColor.MutedForeground, maxLines = 1)

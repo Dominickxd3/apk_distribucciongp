@@ -158,6 +158,8 @@ class ResponderParadaActivity : AppCompatActivity() {
                             Toast.makeText(this@ResponderParadaActivity, "Motivo registrado", Toast.LENGTH_SHORT).show()
                             finish()
                         }
+                        com.grupopecuario.gpscamiones.operacion.EnvioEnSegundoPlano.programar(applicationContext)
+                        runCatching { com.grupopecuario.gpscamiones.GPSSyncClient(applicationContext).vaciarPendientes() }
                     }
                 }
                 BotonSecundario("Cerrar sin responder") { cerrarSinResponder() }

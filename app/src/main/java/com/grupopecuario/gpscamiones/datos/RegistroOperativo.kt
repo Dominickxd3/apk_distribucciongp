@@ -283,13 +283,66 @@ class RegistroOperativo private constructor(context: Context) {
 
     fun registrarAlerta(stopId: String, alertaMs: Long, segundosDetenido: Long, clienteAjeno: String? = null) {
         db.execSQL(
-            "UPDATE $PARADAS SET alerta_ms = ?, estado_respuesta = CASE WHEN estado_respuesta = ? THEN ? ELSE estado_respuesta END, actualizado_ms = ? WHERE stop_id = ? AND alerta_ms IS NULL",
+            "UPDATE $PARADAS SET alerta_ms = ?, estado_respuesta = CASE WHEN estado_respuesta = ? THEN ? ELSE estado_respuesta END, actualizado_ms = ?, sync_estado = '${EsquemaGpRutas.SYNC_PENDIENTE}' WHERE stop_id = ? AND alerta_ms IS NULL",
             arrayOf<Any>(alertaMs, EstadoRespuesta.NO_REQUERIDA.name, EstadoRespuesta.PENDIENTE.name, System.currentTimeMillis(), stopId)
         )
         val p = parada(stopId)
         agregarEvento("STOP_ALERT_CREATED", alertaMs, stopId = stopId,
             coordenadas = p?.let { Triple(it.latitud, it.longitud, null) },
             datos = JSONObject().put("secondsStopped", segundosDetenido).put("foreignClient", clienteAjeno))
+    }
+
+    /** Pasó de 10 minutos pero no correspondía pedir el motivo: queda la razón para la web. */
+    fun registrarAlertaOmitida(stopId: String, fechaMs: Long, segundosDetenido: Long, razon: String) {
+        agregarEvento("STOP_ALERT_SKIPPED", fechaMs, stopId = stopId,
+            datos = JSONObject().put("secondsStopped", segundosDetenido).put("skipReason", razon))
+        db.execSQL("UPDATE $PARADAS SET sync_estado = ?, actualizado_ms = ? WHERE stop_id = ?",
+            arrayOf<Any>(EsquemaGpRutas.SYNC_PENDIENTE, System.currentTimeMillis(), stopId))
+    }
+
+    /** Las de menos de 10 minutos no van aquí: ya llegan como STOP_START y STOP_END, con la misma hora de inicio. */
+    fun paradasPorEnviar(limite: Int): List<JSONObject> = db.rawQuery(
+        """
+        SELECT p.*, (SELECT e.datos_json FROM $COLA e WHERE e.stop_id = p.stop_id
+            AND e.tipo IN ('STOP_ALERT_CREATED','STOP_ALERT_SKIPPED') LIMIT 1) AS decision_json
+        FROM $PARADAS p
+        WHERE p.sync_estado = '${EsquemaGpRutas.SYNC_PENDIENTE}'
+           OR (p.sync_estado = '${EsquemaGpRutas.SYNC_PENDIENTE_BACKEND}' AND p.alerta_ms IS NOT NULL)
+        ORDER BY p.inicio_ms LIMIT $limite
+        """.trimIndent(), null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                fun valor(columna: String): Any = c.getColumnIndexOrThrow(columna).let { i ->
+                    when (c.getType(i)) {
+                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                        Cursor.FIELD_TYPE_STRING -> c.getString(i)
+                        else -> JSONObject.NULL
+                    }
+                }
+                val decision = JSONObject((valor("decision_json") as? String) ?: "{}")
+                fun decidido(clave: String): Any = decision.optString(clave).ifBlank { null } ?: JSONObject.NULL
+                add(JSONObject().apply {
+                    put("id", valor("stop_id")); put("deviceId", valor("device_id"))
+                    put("providerUnitId", valor("provider_unit_id")); put("plate", valor("placa"))
+                    put("dispatchId", valor("despacho_id"))
+                    put("startTimestamp", valor("inicio_ms")); put("endTimestamp", valor("fin_ms"))
+                    put("latitude", valor("latitud")); put("longitude", valor("longitud")); put("accuracyMeters", valor("precision_m"))
+                    put("alertTimestamp", valor("alerta_ms"))
+                    put("skipReason", decidido("skipReason")); put("foreignClient", decidido("foreignClient"))
+                    put("responseStatus", valor("estado_respuesta")); put("reason", valor("motivo"))
+                    put("notes", valor("observacion")); put("responseTimestamp", valor("respuesta_ms"))
+                    put("updatedTimestamp", valor("actualizado_ms"))
+                })
+            }
+        }
+    }
+
+    /** Si la parada cambió mientras se enviaba (terminó o se respondió), sigue pendiente. */
+    fun confirmarParadas(enviadas: List<JSONObject>) {
+        for (p in enviadas) db.execSQL("UPDATE $PARADAS SET sync_estado = ? WHERE stop_id = ? AND actualizado_ms = ?",
+            arrayOf<Any>(EsquemaGpRutas.SYNC_CONFIRMADO, p.getString("id"), p.getLong("updatedTimestamp")))
     }
 
     /** Cliente que no está en el despacho y donde ocurrió la parada; null si fue en otro lugar. */
@@ -299,7 +352,8 @@ class RegistroOperativo private constructor(context: Context) {
 
     fun registrarFinParada(stopId: String, finMs: Long, duracionSegundos: Long) {
         db.execSQL(
-            "UPDATE $PARADAS SET fin_ms = ?, estado_respuesta = CASE WHEN estado_respuesta = ? THEN ? ELSE estado_respuesta END, actualizado_ms = ? WHERE stop_id = ?",
+            "UPDATE $PARADAS SET fin_ms = ?, estado_respuesta = CASE WHEN estado_respuesta = ? THEN ? ELSE estado_respuesta END, actualizado_ms = ?, " +
+                "sync_estado = CASE WHEN sync_estado = '${EsquemaGpRutas.SYNC_CONFIRMADO}' THEN '${EsquemaGpRutas.SYNC_PENDIENTE}' ELSE sync_estado END WHERE stop_id = ?",
             arrayOf<Any>(finMs, EstadoRespuesta.PENDIENTE.name, EstadoRespuesta.SIN_RESPUESTA.name, System.currentTimeMillis(), stopId)
         )
         val p = parada(stopId)
@@ -312,7 +366,7 @@ class RegistroOperativo private constructor(context: Context) {
     fun registrarRespuesta(stopId: String, motivo: MotivoParada, observacion: String?) {
         val ahora = System.currentTimeMillis()
         db.execSQL(
-            "UPDATE $PARADAS SET motivo = ?, observacion = ?, respuesta_ms = ?, estado_respuesta = ?, actualizado_ms = ? WHERE stop_id = ?",
+            "UPDATE $PARADAS SET motivo = ?, observacion = ?, respuesta_ms = ?, estado_respuesta = ?, actualizado_ms = ?, sync_estado = '${EsquemaGpRutas.SYNC_PENDIENTE}' WHERE stop_id = ?",
             arrayOf<Any?>(motivo.name, observacion?.trim()?.takeIf { it.isNotEmpty() }, ahora,
                 EstadoRespuesta.RESPONDIDA.name, ahora, stopId)
         )
